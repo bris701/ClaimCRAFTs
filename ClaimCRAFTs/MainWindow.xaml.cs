@@ -779,6 +779,7 @@ public partial class MainWindow : Window
         var grey = (byte)Math.Clamp(Math.Round(255 * (1 - _settings.TextShade / 100)), 0, 255);
         UpdateResourceBrush("DisplayTextBrush", Color.FromArgb(
             (byte)Math.Round(255 * _settings.TextOpacity / 100), grey, grey, grey));
+        _passiveWindow?.ApplyAppearance();
         // No RenderOverview() here: opacity and text shade only affect shared brushes.
     }
 

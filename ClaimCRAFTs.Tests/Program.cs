@@ -46,6 +46,8 @@ PassivePresentation.MoveBefore(settings.StationOrder, "Hutches", "Smelters", Pas
 Check(PassivePresentation.StationOrder(settings)[0] == "Hutches", "Custom station reordering");
 PassivePresentation.MoveBefore(settings.PlayerOrder, "13", "12", ["12", "13"]);
 Check(settings.PlayerOrder.SequenceEqual(["13", "12"]), "Shared player reordering");
+PassivePresentation.MoveAfter(settings.PlayerOrder, "13", "12", ["13", "12"]);
+Check(settings.PlayerOrder.SequenceEqual(["12", "13"]), "Move after grid target");
 
 var owner = new ClaimMember("44", "Member A", true);
 var claim = new ClaimDetails("55", "Test", "1",

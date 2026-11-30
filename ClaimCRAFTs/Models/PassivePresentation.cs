@@ -77,6 +77,18 @@ public static class PassivePresentation
             .Distinct(StringComparer.Ordinal).ToArray();
     }
 
+    public static void MoveAfter(List<string> order, string id, string target,
+        IEnumerable<string> all)
+    {
+        if (id == target) return;
+        var arranged = order.Concat(all).Distinct(StringComparer.Ordinal).ToList();
+        if (!arranged.Contains(id) || !arranged.Contains(target)) return;
+        arranged.Remove(id);
+        arranged.Insert(arranged.IndexOf(target) + 1, id);
+        order.Clear();
+        order.AddRange(arranged);
+    }
+
     public static void MoveBefore(List<string> order, string id, string target,
         IEnumerable<string> all)
     {

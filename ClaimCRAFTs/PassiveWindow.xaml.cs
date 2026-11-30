@@ -25,6 +25,8 @@ public partial class PassiveWindow : Window
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly List<(TextBlock Label, DateTimeOffset Finish)> _timers = [];
     private readonly List<Border> _cards = [];
+    private readonly Dictionary<string, SolidColorBrush> _surfaces =
+        new(StringComparer.OrdinalIgnoreCase);
     private CraftSnapshot? _snapshot;
     private string? _lastClaimId;
     private bool _shutdown;
@@ -244,7 +246,7 @@ public partial class PassiveWindow : Window
         ClaimViewPreferences prefs)
     {
         var outer = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
-        var bar = new DockPanel { LastChildFill = true };
+        var bar = new DockPanel { LastChildFill = true, AllowDrop = true };
         var grip = DragHandle();
         DockPanel.SetDock(grip, Dock.Right);
         bar.Children.Add(grip);
@@ -290,17 +292,21 @@ public partial class PassiveWindow : Window
             if (nowCollapsed) prefs.CollapsedPassiveCategories.Add(station);
             _main.OnFilterPreferencesChanged(saveOnly: true);
         };
-        category.Drop += (_, e) =>
+        bar.Drop += (_, e) =>
         {
             if (!e.Data.GetDataPresent(StationDrag)) return;
             if (e.Data.GetData(StationDrag) is not string source) return;
             var order = prefs.StationOrder;
-            PassivePresentation.MoveBefore(order, source, station, PassivePresentation.DefaultStations);
+            var all = PassivePresentation.DefaultStations.Append(PassivePresentation.Other);
+            if (e.GetPosition(bar).Y >= bar.ActualHeight / 2)
+                PassivePresentation.MoveAfter(order, source, station, all);
+            else
+                PassivePresentation.MoveBefore(order, source, station, all);
             _main.OnFilterPreferencesChanged(saveOnly: true);
             Render(force: true);
             e.Handled = true;
         };
-        category.DragOver += (_, e) =>
+        bar.DragOver += (_, e) =>
         {
             e.Effects = e.Data.GetDataPresent(StationDrag) ? DragDropEffects.Move : DragDropEffects.None;
             e.Handled = true;
@@ -378,7 +384,10 @@ public partial class PassiveWindow : Window
             if (!e.Data.GetDataPresent(PlayerDrag)) return;
             if (e.Data.GetData(PlayerDrag) is not string source) return;
             var order = prefs.PlayerOrder;
-            PassivePresentation.MoveBefore(order, source, id, ownerOrder);
+            if (e.GetPosition(card).Y >= card.ActualHeight / 2)
+                PassivePresentation.MoveAfter(order, source, id, ownerOrder);
+            else
+                PassivePresentation.MoveBefore(order, source, id, ownerOrder);
             _main.OnFilterPreferencesChanged(saveOnly: true);
             Render(force: true);
             e.Handled = true;
@@ -467,7 +476,7 @@ public partial class PassiveWindow : Window
         return block;
     }
 
-    private static Border Count(string name, int count, string color) => new()
+    private Border Count(string name, int count, string color) => new()
     {
         Background = Solid(color), CornerRadius = new CornerRadius(4),
         Margin = new Thickness(0, 0, 5, 0), Padding = new Thickness(5, 3, 5, 3),
@@ -478,8 +487,31 @@ public partial class PassiveWindow : Window
         }
     };
 
-    private static SolidColorBrush Solid(string code) =>
-        new((Color)ColorConverter.ConvertFromString(code));
+    private SolidColorBrush Solid(string code)
+    {
+        if (_surfaces.TryGetValue(code, out var existing)) return existing;
+        var color = (Color)ColorConverter.ConvertFromString(code);
+        var alpha = _settings.BackgroundOpacity / 100;
+        if (code is "#1F7046" or "#99641F" or "#872B2D")
+            alpha = Math.Max(.30, alpha);
+        color.A = (byte)Math.Clamp(Math.Round(alpha * 255), 0, 255);
+        var brush = new SolidColorBrush(color);
+        _surfaces[code] = brush;
+        return brush;
+    }
+
+    public void ApplyAppearance()
+    {
+        foreach (var (hex, brush) in _surfaces)
+        {
+            var color = (Color)ColorConverter.ConvertFromString(hex);
+            var alpha = _settings.BackgroundOpacity / 100;
+            if (hex is "#1F7046" or "#99641F" or "#872B2D")
+                alpha = Math.Max(.30, alpha);
+            color.A = (byte)Math.Clamp(Math.Round(alpha * 255), 0, 255);
+            if (!brush.IsFrozen) brush.Color = color;
+        }
+    }
 
     private void SavePlacement()
     {
