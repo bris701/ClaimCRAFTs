@@ -98,6 +98,9 @@ public partial class PassiveWindow : Window
         if (IsVisible) Render(force: true);
     }
 
+    public bool HasSnapshotFor(string? claimId) =>
+        claimId is not null && _snapshot?.Claim.Id == claimId;
+
     public void Open()
     {
         if (!IsVisible) Show();
@@ -261,9 +264,9 @@ public partial class PassiveWindow : Window
         var stack = new StackPanel();
         // The claim is already selected in Main; repeating its name wastes space.
         var counters = new WrapPanel { Margin = new Thickness(0, 3, 0, 2) };
-        var ready = Count("Ready", visible.Count(c => c.Status == "Complete"), "#1F7046");
+        var ready = Count("Ready", visible.Count(c => c.Status == "Complete"), "#146D82");
         var processing = Count("Processing", visible.Count(c => c.Status == "Processing"), "#293D53");
-        var queued = Count("Queued", visible.Count(c => c.Status == "Queued"), "#55452D");
+        var queued = Count("Queued", visible.Count(c => c.Status == "Queued"), "#81701E");
         _readyCounter = (TextBlock)ready.Child;
         _processingCounter = (TextBlock)processing.Child;
         _queuedCounter = (TextBlock)queued.Child;
@@ -312,10 +315,8 @@ public partial class PassiveWindow : Window
         var picker = new CharacterFilterButton();
         picker.Configure(players.Concat(claim.Members.Values.Select(member =>
             (member.Id, member.Name))), preferences.Passive,
-            () => _main.OnFilterPreferencesChanged());
+            () => _main.OnFilterPreferencesChanged(), preferences.FavoriteCharacterIds);
         controls.Children.Add(picker);
-        controls.Children.Add(new WindowSyncButton(
-            _settings.SyncMembershipFilters, _main.SetMembershipSync));
         stack.Children.Add(controls);
         stack.Children.Add(new Border
         {
@@ -478,19 +479,23 @@ public partial class PassiveWindow : Window
             product.Margin = new Thickness(0, 0, 5, 0);
             line.Children.Add(product);
             var end = new StackPanel { Orientation = Orientation.Horizontal };
-            var status = row.Status switch
+            if (row.Status != "Complete")
             {
-                "Complete" => "✓ ",
-                "Processing" => "⚙ ",
-                "Queued" => "⌛ ",
-                _ => "? "
-            };
-            end.Children.Add(new TextBlock
-            {
-                Text = status, Foreground = row.Status == "Complete" ? Solid("#56D49B") : Brushes.LightGray,
-                FontSize = 10, VerticalAlignment = VerticalAlignment.Center
-            });
+                var status = row.Status switch
+                {
+                    "Processing" => "⚙ ",
+                    "Queued" => "⌛ ",
+                    _ => "? "
+                };
+                end.Children.Add(new TextBlock
+                {
+                    Text = status, Foreground = Brushes.LightGray,
+                    FontSize = 10, VerticalAlignment = VerticalAlignment.Center
+                });
+            }
             var remaining = Label(StatusText(row), 10);
+            if (row.Status == "Complete") remaining.Foreground = Solid("#54DDEB");
+            else if (row.Status == "Queued") remaining.Foreground = Solid("#F2D65B");
             if (row.FinishesAt is DateTimeOffset finish && row.Status == "Processing")
                 _timers.Add((remaining, finish));
             end.Children.Add(remaining);
@@ -577,9 +582,13 @@ public partial class PassiveWindow : Window
             void ContinueGhost(object? source, QueryContinueDragEventArgs _) =>
                 MoveDragGhostToCursor();
 
+            var previousOpacity = previewElement.Opacity;
             try
             {
                 BeginDragGhost(previewElement, e.GetPosition(previewElement));
+                // Keep the original in its place as a subtle drop placeholder.
+                if (_dragGhost is not null) previewElement.Opacity = .28;
+                System.Windows.Media.CompositionTarget.Rendering += DragGhostRendering;
                 handle.GiveFeedback += UpdateGhost;
                 handle.QueryContinueDrag += ContinueGhost;
                 DragDrop.DoDragDrop(handle, new DataObject(type, value), DragDropEffects.Move);
@@ -588,6 +597,8 @@ public partial class PassiveWindow : Window
             {
                 handle.GiveFeedback -= UpdateGhost;
                 handle.QueryContinueDrag -= ContinueGhost;
+                System.Windows.Media.CompositionTarget.Rendering -= DragGhostRendering;
+                previewElement.Opacity = previousOpacity;
                 EndDragGhost();
                 _dragSessionActive = false;
                 FinishDragPreview();
@@ -714,13 +725,15 @@ public partial class PassiveWindow : Window
             _settings.PassiveWindowTop == b.Top &&
             _settings.PassiveWindowWidth == b.Width &&
             _settings.PassiveWindowHeight == b.Height &&
-            _settings.PassiveDockSide == side) return;
+            _settings.PassiveDockSide == side &&
+            _settings.PassiveDockConfirmed == _dockConfirmed) return;
 
         _settings.PassiveWindowLeft = b.Left;
         _settings.PassiveWindowTop = b.Top;
         _settings.PassiveWindowWidth = b.Width;
         _settings.PassiveWindowHeight = b.Height;
         _settings.PassiveDockSide = side;
+        _settings.PassiveDockConfirmed = _dockConfirmed;
         _main.OnFilterPreferencesChanged(saveOnly: true);
     }
 
@@ -808,9 +821,6 @@ public partial class PassiveWindow : Window
     }
 
     private void HideButton_Click(object sender, RoutedEventArgs e) => Close();
-    private void MinimizeButton_Click(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState.Minimized;
-
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
         if (sender is not Thumb grip || grip.Tag is not string edge) return;
