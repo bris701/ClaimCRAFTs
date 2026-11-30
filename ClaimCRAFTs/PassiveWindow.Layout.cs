@@ -57,7 +57,8 @@ public partial class PassiveWindow
     }
 
     private void ReconcileCategory(StationView view, IReadOnlyList<PassiveRow> rows,
-        IReadOnlyList<string> ownerOrder, ClaimViewPreferences prefs)
+        IReadOnlyList<string> ownerOrder, IReadOnlyDictionary<string, string> ownerNames,
+        ClaimViewPreferences prefs)
     {
         var byPlayer = rows.GroupBy(row => row.OwnerId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
@@ -66,8 +67,7 @@ public partial class PassiveWindow
         foreach (var id in ownerOrder)
         {
             if (!byPlayer.TryGetValue(id, out var items)) continue;
-            var craft = _snapshot!.Passives.First(c => c.OwnerId == id);
-            var ownerName = ClaimAccess.OwnerName(_snapshot.Claim, id, craft.OwnerName);
+            var ownerName = ownerNames.GetValueOrDefault(id, id);
             var signature = PlayerSignature(ownerName,
                 ClaimAccess.Classify(_snapshot.Claim, id), items);
             PlayerView cell;

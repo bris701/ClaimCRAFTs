@@ -56,6 +56,26 @@ Check(ClaimAccess.Classify(claim, "1") == OwnerKind.Member, "Claim owner classif
 Check(ClaimAccess.Classify(claim, "44") == OwnerKind.Member, "Storage member classification");
 Check(ClaimAccess.Classify(claim, "45") == OwnerKind.NoPermissions, "No-perms classification");
 Check(ClaimAccess.Classify(claim, "999") == OwnerKind.NonMember, "Visitor classification");
+var uniqueJobs = new[]
+{
+    Craft("aa", "Rough Smelter", "44", "Queued", "100"),
+    Craft("ab", "Regal Smelter", "44", "Processing", "200", started: start),
+    Craft("ac", "Rough Smelter", "45", "Complete", "100"),
+    Craft("ad", "Regal Smelter", "999", "Queued", "200"),
+    Craft("ae", "Regal Smelter", "1", "Processing", "200", started: start)
+};
+var allPlayers = new ViewFilters();
+Check(ClaimAccess.PassiveOwnerCount(claim, uniqueJobs, allPlayers, OwnerKind.Member) == 2,
+    "Passive members count unique characters, not jobs");
+Check(ClaimAccess.PassiveOwnerCount(claim, uniqueJobs, allPlayers, OwnerKind.NoPermissions) == 1,
+    "No-perms characters count once");
+Check(ClaimAccess.PassiveOwnerCount(claim, uniqueJobs, allPlayers, OwnerKind.NonMember) == 1,
+    "Non-member characters count once");
+allPlayers.AllPlayers = false; allPlayers.PlayerIds.Add("44");
+Check(ClaimAccess.PassiveOwnerCount(claim, uniqueJobs, allPlayers, OwnerKind.Member) == 1 &&
+      ClaimAccess.PassiveOwnerCount(claim, uniqueJobs, allPlayers, OwnerKind.NonMember) == 0,
+    "Passive membership badges respect character selection");
+
 var filter = new ViewFilters();
 Check(filter.Includes("44", OwnerKind.Member), "Default show all");
 filter.NonMembers = false;

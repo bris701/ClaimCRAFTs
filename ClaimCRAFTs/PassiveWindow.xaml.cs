@@ -32,6 +32,7 @@ public partial class PassiveWindow : Window
     private bool _shutdown;
     private bool _needRebuild = true;
     private bool _snapshotDirty = true;
+    private bool _dragSessionActive;
     private double _lastCardWidth;
 
     public PassiveWindow(MainWindow main, UserSettings settings)
@@ -142,7 +143,8 @@ public partial class PassiveWindow : Window
 
     private void Render(bool force = false)
     {
-        if (!IsVisible || (!force && !_needRebuild && !_snapshotDirty)) return;
+        if (!IsVisible || _dragSessionActive ||
+            (!force && !_needRebuild && !_snapshotDirty)) return;
         var completeRebuild = _needRebuild ||
             _renderedClaimId != _snapshot?.Claim.Id;
         _needRebuild = false;
@@ -181,10 +183,10 @@ public partial class PassiveWindow : Window
         else RefreshSummaryCounts(visible);
 
         var rows = PassivePresentation.Rows(visible);
-        var allOwners = _snapshot.Passives
-            .Select(c => (Id: c.OwnerId,
-                Name: ClaimAccess.OwnerName(claim, c.OwnerId, c.OwnerName)))
-            .ToArray();
+        var ownerNames = _snapshot.Passives.GroupBy(c => c.OwnerId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => ClaimAccess.OwnerName(
+                claim, g.Key, g.First().OwnerName), StringComparer.Ordinal);
+        var allOwners = ownerNames.Select(o => (Id: o.Key, Name: o.Value)).ToArray();
         var orderedOwners = PassivePresentation.PlayerOrder(preferences, allOwners);
         var byStation = rows.GroupBy(r => r.Station, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
@@ -214,11 +216,11 @@ public partial class PassiveWindow : Window
                 activeStations.Add(station);
                 if (!_stationViews.TryGetValue(station, out var view))
                 {
-                    view = BuildCategory(station, stationRows, orderedOwners, preferences);
+                    view = BuildCategory(station, stationRows, orderedOwners, ownerNames, preferences);
                     _stationViews.Add(station, view);
                 }
                 else
-                    ReconcileCategory(view, stationRows, orderedOwners, preferences);
+                    ReconcileCategory(view, stationRows, orderedOwners, ownerNames, preferences);
                 orderedElements.Add(view.Root);
             }
         }
@@ -269,11 +271,8 @@ public partial class PassiveWindow : Window
                 _ => preferences.Passive.NonMembers
             };
             // The legend counts unique characters, not their thousands of passive jobs.
-            var count = _snapshot!.Passives.Where(c =>
-                (preferences.Passive.AllPlayers ||
-                 preferences.Passive.PlayerIds.Contains(c.OwnerId, StringComparer.Ordinal)) &&
-                ClaimAccess.Classify(claim, c.OwnerId) == kind)
-                .Select(c => c.OwnerId).Distinct(StringComparer.Ordinal).Count();
+            var count = ClaimAccess.PassiveOwnerCount(
+                claim, _snapshot!.Passives, preferences.Passive, kind);
             var (name, color) = kind switch
             {
                 OwnerKind.Member => ("Members", "#1F7046"),
@@ -319,7 +318,8 @@ public partial class PassiveWindow : Window
     }
 
     private StationView BuildCategory(string station, IReadOnlyList<PassiveRow> rows,
-        IReadOnlyList<string> ownerOrder, ClaimViewPreferences prefs)
+        IReadOnlyList<string> ownerOrder, IReadOnlyDictionary<string, string> ownerNames,
+        ClaimViewPreferences prefs)
     {
         var outer = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
         var bar = new DockPanel { LastChildFill = true, AllowDrop = true };
@@ -353,8 +353,7 @@ public partial class PassiveWindow : Window
         foreach (var id in ownerOrder)
         {
             if (!byPlayer.TryGetValue(id, out var items)) continue;
-            var craft = _snapshot!.Passives.First(c => c.OwnerId == id);
-            var ownerName = ClaimAccess.OwnerName(_snapshot.Claim, id, craft.OwnerName);
+            var ownerName = ownerNames.GetValueOrDefault(id, id);
             var timerStart = _timers.Count;
             var card = BuildPlayerCard(id, ownerName, items, ownerOrder, prefs);
             var cardTimers = _timers.Skip(timerStart).ToArray();
@@ -523,9 +522,14 @@ public partial class PassiveWindow : Window
         handle.PreviewMouseLeftButtonDown += (_, e) =>
         {
             pressed = true;
+            handle.CaptureMouse();
             start = e.GetPosition(handle);
         };
-        handle.PreviewMouseLeftButtonUp += (_, _) => pressed = false;
+        handle.PreviewMouseLeftButtonUp += (_, _) =>
+        {
+            pressed = false;
+            if (handle.IsMouseCaptured) handle.ReleaseMouseCapture();
+        };
         handle.MouseMove += (_, e) =>
         {
             if (!pressed || e.LeftButton != MouseButtonState.Pressed) return;
@@ -534,10 +538,16 @@ public partial class PassiveWindow : Window
                 Math.Abs(at.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
                 return;
             pressed = false;
+            if (handle.IsMouseCaptured) handle.ReleaseMouseCapture();
             _dragCommitted = false;
             _lastPreviewTarget = null;
+            _dragSessionActive = true;
             try { DragDrop.DoDragDrop(handle, new DataObject(type, value), DragDropEffects.Move); }
-            finally { FinishDragPreview(); }
+            finally
+            {
+                _dragSessionActive = false;
+                FinishDragPreview();
+            }
         };
     }
 
