@@ -93,7 +93,9 @@ public partial class MainWindow
 
     private UIElement MainFilterControls()
     {
-        var container = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
+        var container = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+        container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        container.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         if (_snapshot is null) return container;
         var picker = new CharacterFilterButton();
         picker.Configure(
@@ -101,28 +103,45 @@ public partial class MainWindow
                 .Concat(_snapshot.Claim.Members.Values.Select(member => (member.Id, member.Name))),
             _settings.ForClaim(_snapshot.Claim.Id).Main,
             () => OnFilterPreferencesChanged());
+        Grid.SetColumn(picker, 0);
         container.Children.Add(picker);
-        container.Children.Add(new WindowSyncButton(
-            _settings.SyncMembershipFilters, SetMembershipSync));
+        var sync = new WindowSyncButton(_settings.SyncMembershipFilters, SetMembershipSync)
+        {
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        Grid.SetColumn(sync, 1);
+        container.Children.Add(sync);
         return container;
     }
 
     private void PassivesButton_Click(object sender, RoutedEventArgs e)
     {
-        _passiveWindow ??= new PassiveWindow(this, _settings) { Owner = this };
-        if (_passiveWindow.IsVisible)
+        if (_passiveWindow is null)
         {
-            if (_passiveWindow.WindowState == WindowState.Minimized)
-                _passiveWindow.Open();
-            else
-                _passiveWindow.Close(); // Hiding never exits the app.
+            _passiveWindow = new PassiveWindow(this, _settings) { Owner = this };
+            _passiveWindow.IsVisibleChanged += (_, _) => UpdatePassivesButton();
+        }
+        if (_passiveWindow.IsVisible && _passiveWindow.WindowState != WindowState.Minimized)
+        {
+            _passiveWindow.Close(); // Hide without destroying the snapshot.
+            UpdatePassivesButton();
             return;
         }
-        // Keep the previous passive snapshot on hide/minimize/restore.
-        // Request a fresh snapshot in the background only after reopening from
-        // a real hide. Switching claims still clears stale data separately.
+        var needsInitialLoad = !_passiveWindow.HasSnapshotFor(_selectedClaimId);
         _passiveWindow.Open();
-        RequestRefresh();
+        UpdatePassivesButton();
+        // Reopening never requests a redundant reload. The normal live/manual
+        // refresh path will update data in place when new information arrives.
+        if (needsInitialLoad) RequestRefresh();
+    }
+
+    private void UpdatePassivesButton()
+    {
+        var open = _passiveWindow?.IsVisible == true &&
+                   _passiveWindow.WindowState != WindowState.Minimized;
+        PassivesButton.Background = new SolidColorBrush(open
+            ? Color.FromRgb(57, 76, 97) : Color.FromRgb(41, 51, 66));
+        PassivesButton.ToolTip = open ? "Hide passive crafting monitor" : "Open passive crafting monitor";
     }
 
     private System.Windows.Controls.Primitives.Popup? _claimSearchPopup;
