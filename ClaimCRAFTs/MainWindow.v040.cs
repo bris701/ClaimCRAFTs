@@ -102,7 +102,8 @@ public partial class MainWindow
             _snapshot.Projects.Select(c => (c.OwnerId, OwnerName(c)))
                 .Concat(_snapshot.Claim.Members.Values.Select(member => (member.Id, member.Name))),
             _settings.ForClaim(_snapshot.Claim.Id).Main,
-            () => OnFilterPreferencesChanged());
+            () => OnFilterPreferencesChanged(),
+            _settings.ForClaim(_snapshot.Claim.Id).FavoriteCharacterIds);
         Grid.SetColumn(picker, 0);
         container.Children.Add(picker);
         var sync = new WindowSyncButton(_settings.SyncMembershipFilters, SetMembershipSync)
