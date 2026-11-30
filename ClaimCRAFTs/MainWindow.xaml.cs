@@ -94,9 +94,16 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(_settings.ClaimId))
         {
             try { SelectClaim(new ClaimOption(_settings.ClaimId!, _settings.ClaimName ?? _settings.ClaimId!, 0, null)); }
-            catch (FormatException) { _settings.ClaimId = null; OpenSettings(); }
+            catch (FormatException)
+            {
+                _settings.ClaimId = null;
+                // The claim selector now lives on the overview, not Settings.
+                OverviewView.Visibility = Visibility.Visible;
+                SettingsView.Visibility = Visibility.Collapsed;
+            }
         }
-        else OpenSettings();
+        // On first launch, keep the overview visible so its claim selector
+        // is available immediately, even when no claim has been saved.
     }
 
     private void Shutdown()
@@ -498,7 +505,7 @@ public partial class MainWindow : Window
             CraftSummaryHost.Content = null;
             CraftSummaryHost.Visibility = Visibility.Collapsed;
             OverviewContent.Children.Add(InfoCard(_selectedClaimId is null
-                ? "Select a claim in Settings to begin monitoring public crafts."
+                ? "Use the claim selector above to begin monitoring public crafts."
                 : "Loading public crafting data…"));
             return;
         }
