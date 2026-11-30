@@ -60,6 +60,7 @@ public partial class PassiveWindow
         IReadOnlyList<string> ownerOrder, IReadOnlyDictionary<string, string> ownerNames,
         ClaimViewPreferences prefs)
     {
+        var currentClaim = _snapshot?.Claim ?? throw new InvalidOperationException("Passive snapshot is missing.");
         var byPlayer = rows.GroupBy(row => row.OwnerId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
         var next = new Dictionary<string, PlayerView>(StringComparer.Ordinal);
@@ -69,7 +70,7 @@ public partial class PassiveWindow
             if (!byPlayer.TryGetValue(id, out var items)) continue;
             var ownerName = ownerNames.GetValueOrDefault(id, id);
             var signature = PlayerSignature(ownerName,
-                ClaimAccess.Classify(_snapshot.Claim, id), items);
+                ClaimAccess.Classify(currentClaim, id), items);
             PlayerView cell;
             if (view.Players.TryGetValue(id, out var previous) &&
                 previous.Signature == signature)

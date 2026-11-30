@@ -290,11 +290,12 @@ public partial class PassiveWindow : Window
             {
                 OwnerKind.Member => ("Members", "#1F7046"),
                 OwnerKind.NoPermissions => ("No-Perms", "#99641F"),
-                _ => ("Non-members", "#872B2D")
+                _ => ("Visitors", "#872B2D")
             };
             var button = new Button
             {
                 Content = $"{name} {count}", FontSize = 10, FontWeight = FontWeights.SemiBold,
+                Style = (Style)FindResource("PrimaryButton"),
                 Foreground = Brushes.White, Background = Solid(color),
                 BorderThickness = new Thickness(0), Padding = new Thickness(5, 2, 5, 2),
                 Margin = new Thickness(0, 0, 4, 3),
@@ -335,9 +336,12 @@ public partial class PassiveWindow : Window
         ClaimViewPreferences prefs)
     {
         var outer = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
-        var bar = new DockPanel { LastChildFill = true, AllowDrop = true };
+        var bar = new Grid { AllowDrop = true, Background = Brushes.Transparent };
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var grip = DragHandle();
-        DockPanel.SetDock(grip, Dock.Right);
+        Grid.SetColumn(grip, 2);
         bar.Children.Add(grip);
         StartDrag(grip, StationDrag, station);
         var collapse = prefs.CollapsedPassiveCategories.Contains(station);
@@ -347,7 +351,17 @@ public partial class PassiveWindow : Window
             Style = (Style)FindResource("CraftCategoryToggleButton"),
             Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold
         };
+        Grid.SetColumn(expand, 0);
         bar.Children.Add(expand);
+        var separator = new Border
+        {
+            Background = Solid("#526173"), Height = 1,
+            Margin = new Thickness(5, 0, 5, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        Grid.SetColumn(separator, 1);
+        bar.Children.Add(separator);
         var category = new Border
         {
             Background = Solid("#171E28"), CornerRadius = new CornerRadius(6),
@@ -358,6 +372,7 @@ public partial class PassiveWindow : Window
         var stack = (StackPanel)category.Child;
         stack.Children.Add(bar);
 
+        var currentClaim = _snapshot?.Claim ?? throw new InvalidOperationException("Passive snapshot is missing.");
         var panel = new WrapPanel { Orientation = Orientation.Horizontal };
         panel.Visibility = collapse ? Visibility.Collapsed : Visibility.Visible;
         var view = new StationView(outer, panel, expand, station);
@@ -371,7 +386,7 @@ public partial class PassiveWindow : Window
             var card = BuildPlayerCard(id, ownerName, items, ownerOrder, prefs);
             var cardTimers = _timers.Skip(timerStart).ToArray();
             view.Players[id] = new PlayerView(card,
-                PlayerSignature(ownerName, ClaimAccess.Classify(_snapshot.Claim, id), items),
+                PlayerSignature(ownerName, ClaimAccess.Classify(currentClaim, id), items),
                 cardTimers);
             panel.Children.Add(card);
             _cards.Add(card);
@@ -552,7 +567,6 @@ public partial class PassiveWindow : Window
                 return;
             pressed = false;
             if (handle.IsMouseCaptured) handle.ReleaseMouseCapture();
-            _dragCommitted = false;
             _lastPreviewTarget = null;
             _dragSessionActive = true;
             try { DragDrop.DoDragDrop(handle, new DataObject(type, value), DragDropEffects.Move); }

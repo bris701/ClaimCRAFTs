@@ -80,6 +80,7 @@ public partial class MainWindow
         var button = new Button
         {
             Content = label, FontSize = 10, FontWeight = FontWeights.SemiBold,
+            Style = (Style)FindResource("PrimaryButton"),
             Foreground = Brushes.White, Background = BadgeBrush(kind),
             BorderThickness = new Thickness(0), Padding = new Thickness(5, 2, 5, 2),
             Margin = new Thickness(0, 0, 4, 3), Opacity = enabled ? 1 : .40,
@@ -219,6 +220,7 @@ public partial class MainWindow
                     row.Children.Add(star);
                     var button = new Button
                     {
+                        Style = (Style)FindResource("PrimaryButton"),
                         Content = $"{item.Name} · Region {item.Region}",
                         Foreground = Brushes.White,
                         Background = new SolidColorBrush(Color.FromRgb(32, 42, 55)),
@@ -296,6 +298,7 @@ public partial class MainWindow
                 var row = new DockPanel { LastChildFill = true, Margin = new Thickness(4, 1, 4, 1) };
                 var star = new Button
                 {
+                    Style = (Style)FindResource("PrimaryButton"),
                     Content = "★", Foreground = Brushes.Gold,
                     Background = Brushes.Transparent, BorderThickness = new Thickness(0),
                     Width = 29, FontSize = 16, Cursor = Cursors.Hand,
@@ -305,6 +308,7 @@ public partial class MainWindow
                 row.Children.Add(star);
                 var pick = new Button
                 {
+                    Style = (Style)FindResource("PrimaryButton"),
                     Content = claim.Name, Foreground = Brushes.White,
                     Background = new SolidColorBrush(Color.FromRgb(32, 42, 55)),
                     BorderThickness = new Thickness(0),
@@ -360,6 +364,7 @@ public partial class MainWindow
     {
         var star = new Button
         {
+            Style = (Style)FindResource("PrimaryButton"),
             Content = IsFavorite(claim.Id) ? "★" : "☆", FontSize = 17,
             Foreground = IsFavorite(claim.Id) ? Brushes.Gold : Brushes.LightGray,
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),

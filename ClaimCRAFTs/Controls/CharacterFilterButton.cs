@@ -16,7 +16,6 @@ public sealed class CharacterFilterButton : Button
 {
     private static readonly Brush PanelBrush = Solid("#171E28");
     private static readonly Brush RowBrush = Solid("#202A37");
-    private static readonly Brush HoverBrush = Solid("#303B4A");
     private static readonly Brush PopupBorderBrush = Solid("#384557");
     private static readonly Brush ForegroundBrush = Solid("#E4EAF2");
     private static readonly Brush MutedBrush = Solid("#9BA8B8");
@@ -32,6 +31,7 @@ public sealed class CharacterFilterButton : Button
 
     public CharacterFilterButton()
     {
+        Style = (Style)Application.Current.FindResource("PrimaryButton");
         Height = 27;
         Padding = new Thickness(10, 3, 10, 3);
         Margin = new Thickness(0, 0, 5, 0);
@@ -96,6 +96,7 @@ public sealed class CharacterFilterButton : Button
 
         var all = new Button
         {
+            Style = (Style)Application.Current.FindResource("PrimaryButton"),
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Background = RowBrush, Foreground = ForegroundBrush,
             BorderThickness = new Thickness(0),
@@ -162,6 +163,7 @@ public sealed class CharacterFilterButton : Button
                 inner.Children.Add(name);
                 var button = new Button
                 {
+                    Style = (Style)Application.Current.FindResource("PrimaryButton"),
                     Content = inner, HorizontalContentAlignment = HorizontalAlignment.Left,
                     Background = selected ? Solid("#223C36") : PanelBrush,
                     Foreground = ForegroundBrush, BorderThickness = new Thickness(0),

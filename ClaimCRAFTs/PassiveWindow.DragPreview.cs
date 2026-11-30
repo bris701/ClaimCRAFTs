@@ -8,7 +8,6 @@ public partial class PassiveWindow
 {
     private List<string>? _previewPlayers;
     private List<string>? _previewStations;
-    private bool _dragCommitted;
     private string? _lastPreviewTarget;
     private bool _lastPreviewAfter;
 
@@ -70,7 +69,6 @@ public partial class PassiveWindow
         }
         else if (after) PassivePresentation.MoveAfter(permanent, source, target, known);
         else PassivePresentation.MoveBefore(permanent, source, target, known);
-        _dragCommitted = true;
         _main.OnFilterPreferencesChanged(saveOnly: true);
     }
 
@@ -88,7 +86,6 @@ public partial class PassiveWindow
         else
             PassivePresentation.MoveBefore(permanent, source, target,
                 PassivePresentation.DefaultStations.Append(PassivePresentation.Other));
-        _dragCommitted = true;
         _main.OnFilterPreferencesChanged(saveOnly: true);
     }
 

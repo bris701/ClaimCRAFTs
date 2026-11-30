@@ -519,7 +519,7 @@ public partial class MainWindow : Window
         var counts = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
         counts.Children.Add(InteractiveBadge($"Members {members}", OwnerKind.Member));
         counts.Children.Add(InteractiveBadge($"No-Perms {bees}", OwnerKind.NoPermissions));
-        counts.Children.Add(InteractiveBadge($"Non-members {others}", OwnerKind.NonMember));
+        counts.Children.Add(InteractiveBadge($"Visitors {others}", OwnerKind.NonMember));
         header.Children.Add(counts);
         header.Children.Add(MainFilterControls());
         // Keep counts above the scrolling profession/skill groups.
