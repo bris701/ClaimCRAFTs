@@ -8,7 +8,7 @@
         Background="Transparent" ShowInTaskbar="False" UseLayoutRounding="True"
         SnapsToDevicePixels="True">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="6"
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6"
                             CornerRadius="9" GlassFrameThickness="0"
                             UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
@@ -34,9 +34,6 @@
                                TextTrimming="CharacterEllipsis" />
                     <StackPanel Grid.Column="1" Orientation="Horizontal"
                                 VerticalAlignment="Center">
-                        <Button Content="—" Style="{StaticResource TitleButton}"
-                                ToolTip="Minimize passive window" Click="MinimizeButton_Click"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
                         <Button Style="{StaticResource CloseTitleButton}"
                                 ToolTip="Hide passive window" Click="HideButton_Click"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
