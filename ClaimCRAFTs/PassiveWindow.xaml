@@ -1,0 +1,75 @@
+<Window x:Class="ClaimCRAFTs.PassiveWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="ClaimCRAFTs - Passives" Width="615" Height="690"
+        MinWidth="320" MinHeight="330"
+        WindowStyle="None" ResizeMode="CanResize" AllowsTransparency="True"
+        Background="Transparent" ShowInTaskbar="True" UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="6"
+                            CornerRadius="9" GlassFrameThickness="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Border BorderBrush="#354152" BorderThickness="1" CornerRadius="9"
+            Background="{DynamicResource WindowSurfaceBrush}" ClipToBounds="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="34"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Background="{DynamicResource TitleSurfaceBrush}"
+                    BorderBrush="#303B4A" BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid Margin="9,0,5,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="HeaderLabel" Foreground="#F2F5F9"
+                               Text="ClaimCRAFTs Passives" FontSize="11.5"
+                               FontWeight="SemiBold" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <Button Content="—" Style="{StaticResource TitleButton}"
+                                ToolTip="Minimize passive window" Click="MinimizeButton_Click"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+                        <Button Content="×" Style="{StaticResource CloseTitleButton}"
+                                ToolTip="Hide passive window" Click="HideButton_Click"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Grid Grid.Row="1" Margin="8,7,8,7">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <ContentControl x:Name="SummaryHost" Grid.Row="0" Focusable="False"
+                                Margin="0,0,0,5"/>
+                <ScrollViewer Grid.Row="1" x:Name="CategoryScroll"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              SizeChanged="CategoryScroll_SizeChanged">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="{x:Type ScrollBar}"
+                               BasedOn="{StaticResource DarkScrollBar}"/>
+                    </ScrollViewer.Resources>
+                    <StackPanel x:Name="CategoriesHost"/>
+                </ScrollViewer>
+            </Grid>
+            <Grid Grid.RowSpan="2">
+                <Thumb Height="5" VerticalAlignment="Top" Cursor="SizeNS" Opacity="0" Tag="Top" DragDelta="ResizeThumb_DragDelta"/>
+                <Thumb Height="5" VerticalAlignment="Bottom" Cursor="SizeNS" Opacity="0" Tag="Bottom" DragDelta="ResizeThumb_DragDelta"/>
+                <Thumb Width="5" HorizontalAlignment="Left" Cursor="SizeWE" Opacity="0" Tag="Left" DragDelta="ResizeThumb_DragDelta"/>
+                <Thumb Width="5" HorizontalAlignment="Right" Cursor="SizeWE" Opacity="0" Tag="Right" DragDelta="ResizeThumb_DragDelta"/>
+                <Thumb Width="10" Height="10" HorizontalAlignment="Left" VerticalAlignment="Top" Cursor="SizeNWSE" Opacity="0" Tag="TL" DragDelta="ResizeThumb_DragDelta"/>
+                <Thumb Width="10" Height="10" HorizontalAlignment="Right" VerticalAlignment="Top" Cursor="SizeNESW" Opacity="0" Tag="TR" DragDelta="ResizeThumb_DragDelta"/>
+                <Thumb Width="10" Height="10" HorizontalAlignment="Left" VerticalAlignment="Bottom" Cursor="SizeNESW" Opacity="0" Tag="BL" DragDelta="ResizeThumb_DragDelta"/>
+                <Thumb Width="10" Height="10" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" Opacity="0" Tag="BR" DragDelta="ResizeThumb_DragDelta"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

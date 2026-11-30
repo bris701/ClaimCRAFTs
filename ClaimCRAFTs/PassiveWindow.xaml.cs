@@ -1,0 +1,546 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using ClaimCRAFTs.Controls;
+using ClaimCRAFTs.Models;
+using ClaimCRAFTs.Services;
+
+namespace ClaimCRAFTs;
+
+/// <summary>
+/// Read-only secondary overlay. The main window owns REST, WebSocket, settings,
+/// selection and application lifetime. Only visible countdown TextBlocks tick.
+/// </summary>
+public partial class PassiveWindow : Window
+{
+    private const string PlayerDrag = "ClaimCRAFTs.PassivePlayer";
+    private const string StationDrag = "ClaimCRAFTs.PassiveStation";
+    private readonly MainWindow _main;
+    private readonly UserSettings _settings;
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly List<(TextBlock Label, DateTimeOffset Finish)> _timers = [];
+    private readonly List<Border> _cards = [];
+    private CraftSnapshot? _snapshot;
+    private string? _lastClaimId;
+    private bool _shutdown;
+    private bool _needRebuild = true;
+    private double _lastCardWidth;
+
+    public PassiveWindow(MainWindow main, UserSettings settings)
+    {
+        InitializeComponent();
+        _main = main;
+        _settings = settings;
+        Topmost = main.Topmost;
+        SourceInitialized += (_, _) => RestorePlacement();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible)
+            {
+                _clock.Start();
+                Render(force: true);
+            }
+            else _clock.Stop();
+        };
+        Closing += OnClosing;
+        _clock.Tick += (_, _) => TickTimers();
+        Loaded += (_, _) => ResizeCards();
+    }
+
+    public void UpdateSnapshot(CraftSnapshot? snapshot)
+    {
+        var changed = !SamePassive(_snapshot, snapshot);
+        _snapshot = snapshot;
+        if (changed) _needRebuild = true;
+        if (IsVisible && (_needRebuild || changed)) Render(force: true);
+    }
+
+    public void FiltersChanged()
+    {
+        _needRebuild = true;
+        if (IsVisible) Render(force: true);
+    }
+
+    public void Open()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Render(force: true);
+        Activate();
+    }
+
+    public void CloseForShutdown()
+    {
+        _shutdown = true;
+        SavePlacement();
+        Close();
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        SavePlacement();
+        if (!_shutdown)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+    }
+
+    private static bool SamePassive(CraftSnapshot? a, CraftSnapshot? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null || a.Claim.Id != b.Claim.Id ||
+            a.Passives.Count != b.Passives.Count ||
+            a.Claim.Members.Count != b.Claim.Members.Count) return false;
+        foreach (var member in a.Claim.Members)
+            if (!b.Claim.Members.TryGetValue(member.Key, out var other) || other != member)
+                return false;
+        // The API returns stable ID ordering. Compare values, not record equality:
+        // FunctionIds are freshly allocated arrays after every HTTP response.
+        for (var i = 0; i < a.Passives.Count; i++)
+        {
+            var old = a.Passives[i];
+            var cur = b.Passives[i];
+            if (old.Id != cur.Id || old.OwnerId != cur.OwnerId ||
+                old.OwnerName != cur.OwnerName || old.BuildingId != cur.BuildingId ||
+                old.BuildingName != cur.BuildingName || old.RecipeId != cur.RecipeId ||
+                old.RecipeName != cur.RecipeName || old.OutputName != cur.OutputName ||
+                old.OutputTier != cur.OutputTier || old.Status != cur.Status ||
+                old.Timestamp != cur.Timestamp || old.DurationSeconds != cur.DurationSeconds ||
+                old.Slot != cur.Slot || !old.FunctionIds.SequenceEqual(cur.FunctionIds))
+                return false;
+        }
+        return true;
+    }
+
+    private void Render(bool force = false)
+    {
+        if (!IsVisible || (!force && !_needRebuild)) return;
+        _needRebuild = false;
+        var offset = CategoryScroll.VerticalOffset;
+        CategoriesHost.Children.Clear();
+        SummaryHost.Content = null;
+        _timers.Clear();
+        _cards.Clear();
+        _lastCardWidth = 0;
+
+        if (_snapshot is null)
+        {
+            SummaryHost.Content = Label("Waiting for claim data…", 12);
+            return;
+        }
+        var claim = _snapshot.Claim;
+        _lastClaimId = claim.Id;
+        HeaderLabel.Text = $"ClaimCRAFTs Passives - {claim.Name}";
+        var settings = _settings.ForClaim(claim.Id);
+        var filters = settings.Passive;
+        var visible = _snapshot.Passives
+            .Where(c => filters.Includes(c.OwnerId, ClaimAccess.Classify(claim, c.OwnerId)))
+            .ToArray();
+        BuildSummary(claim, visible, settings);
+        var rows = PassivePresentation.Rows(visible);
+        var allOwners = _snapshot.Passives
+            .Select(c => (Id: c.OwnerId, Name: ClaimAccess.OwnerName(claim, c.OwnerId, c.OwnerName)))
+            .ToArray();
+        var orderedOwners = PassivePresentation.PlayerOrder(settings, allOwners);
+        var stationOrder = PassivePresentation.StationOrder(settings);
+        if (rows.Count == 0)
+        {
+            CategoriesHost.Children.Add(new Border
+            {
+                Background = Solid("#1A202B"), CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10),
+                Child = Label("No passive crafts match the current filters.", 11)
+            });
+        }
+        foreach (var station in stationOrder)
+        {
+            var stationRows = rows.Where(r => r.Station == station).ToArray();
+            if (stationRows.Length == 0) continue;
+            var section = BuildCategory(station, stationRows, orderedOwners, allOwners, settings);
+            CategoriesHost.Children.Add(section);
+        }
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!IsVisible || _snapshot?.Claim.Id != claim.Id) return;
+            ResizeCards();
+            CategoryScroll.ScrollToVerticalOffset(offset);
+            TickTimers();
+        }), DispatcherPriority.Loaded);
+    }
+
+    private void BuildSummary(ClaimDetails claim, IReadOnlyList<PassiveCraft> visible,
+        ClaimViewPreferences preferences)
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(Label(claim.Name, 13.5, FontWeights.Bold));
+        var counters = new WrapPanel { Margin = new Thickness(0, 3, 0, 2) };
+        counters.Children.Add(Count("Ready", visible.Count(c => c.Status == "Complete"), "#1F7046"));
+        counters.Children.Add(Count("Processing", visible.Count(c => c.Status == "Processing"), "#293D53"));
+        counters.Children.Add(Count("Queued", visible.Count(c => c.Status == "Queued"), "#55452D"));
+        stack.Children.Add(counters);
+
+        var membership = new WrapPanel { Margin = new Thickness(0, 2, 0, 2) };
+        foreach (var kind in new[] { OwnerKind.Member, OwnerKind.NoPermissions, OwnerKind.NonMember })
+        {
+            var enabled = kind switch
+            {
+                OwnerKind.Member => preferences.Passive.Members,
+                OwnerKind.NoPermissions => preferences.Passive.NoPermissions,
+                _ => preferences.Passive.NonMembers
+            };
+            var count = _snapshot!.Passives.Count(c => ClaimAccess.Classify(claim, c.OwnerId) == kind);
+            var (name, color) = kind switch
+            {
+                OwnerKind.Member => ("Members", "#1F7046"),
+                OwnerKind.NoPermissions => ("No-Perms", "#99641F"),
+                _ => ("Non-members", "#872B2D")
+            };
+            var button = new Button
+            {
+                Content = $"{name} {count}", FontSize = 10, FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White, Background = Solid(color),
+                BorderThickness = new Thickness(0), Padding = new Thickness(5, 2, 5, 2),
+                Margin = new Thickness(0, 0, 4, 3),
+                Opacity = enabled ? 1 : .40, ToolTip = "Click to show or hide this group",
+                Cursor = Cursors.Hand
+            };
+            button.Click += (_, _) => _main.SetMembershipVisibility(kind, !_main.GetMembershipVisibility(kind, passive: true), passive: true);
+            membership.Children.Add(button);
+        }
+        stack.Children.Add(membership);
+
+        var controls = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
+        var players = _snapshot!.Passives.Select(c =>
+            (c.OwnerId, ClaimAccess.OwnerName(claim, c.OwnerId, c.OwnerName)));
+        var picker = new CharacterFilterButton();
+        picker.Configure(players, preferences.Passive, _main.OnFilterPreferencesChanged);
+        controls.Children.Add(picker);
+        var sync = new CheckBox
+        {
+            Content = "Sync membership", Foreground = Brushes.White, FontSize = 10,
+            IsChecked = _settings.SyncMembershipFilters, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(3, 0, 0, 0), ToolTip = "Keep membership filters identical across both windows"
+        };
+        sync.Click += (_, _) => _main.SetMembershipSync(sync.IsChecked == true);
+        controls.Children.Add(sync);
+        stack.Children.Add(controls);
+        SummaryHost.Content = new Border
+        {
+            Background = Solid("#202A37"), CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8, 5, 8, 6), Child = stack
+        };
+    }
+
+    private UIElement BuildCategory(string station, IReadOnlyList<PassiveRow> rows,
+        IReadOnlyList<string> ownerOrder, IEnumerable<(string Id, string Name)> allOwners,
+        ClaimViewPreferences prefs)
+    {
+        var outer = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
+        var bar = new DockPanel { LastChildFill = true };
+        var grip = DragHandle();
+        DockPanel.SetDock(grip, Dock.Right);
+        bar.Children.Add(grip);
+        StartDrag(grip, StationDrag, station);
+        var collapse = prefs.CollapsedPassiveCategories.Contains(station);
+        var expand = new Button
+        {
+            Content = $"{(collapse ? "▸" : "▾")} {station} ({rows.Sum(r => r.Quantity)})",
+            Style = (Style)FindResource("CraftCategoryToggleButton"),
+            Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold
+        };
+        bar.Children.Add(expand);
+        var category = new Border
+        {
+            Background = Solid("#171E28"), CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(6, 4, 6, 5), AllowDrop = true
+        };
+        outer.Children.Add(category);
+        category.Child = new StackPanel();
+        var stack = (StackPanel)category.Child;
+        stack.Children.Add(bar);
+
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal };
+        panel.Visibility = collapse ? Visibility.Collapsed : Visibility.Visible;
+        var byPlayer = rows.GroupBy(r => r.OwnerId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+        foreach (var id in ownerOrder)
+        {
+            if (!byPlayer.TryGetValue(id, out var items)) continue;
+            var craft = _snapshot!.Passives.First(c => c.OwnerId == id);
+            var ownerName = ClaimAccess.OwnerName(_snapshot.Claim, id, craft.OwnerName);
+            var card = BuildPlayerCard(id, ownerName, items, ownerOrder, prefs);
+            panel.Children.Add(card);
+            _cards.Add(card);
+        }
+        stack.Children.Add(panel);
+        expand.Click += (_, _) =>
+        {
+            var nowCollapsed = panel.Visibility == Visibility.Visible;
+            panel.Visibility = nowCollapsed ? Visibility.Collapsed : Visibility.Visible;
+            expand.Content = $"{(nowCollapsed ? "▸" : "▾")} {station} ({rows.Sum(r => r.Quantity)})";
+            prefs.CollapsedPassiveCategories.Remove(station);
+            if (nowCollapsed) prefs.CollapsedPassiveCategories.Add(station);
+            _main.OnFilterPreferencesChanged(saveOnly: true);
+        };
+        category.Drop += (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(StationDrag)) return;
+            if (e.Data.GetData(StationDrag) is not string source) return;
+            var order = prefs.StationOrder;
+            PassivePresentation.MoveBefore(order, source, station, PassivePresentation.DefaultStations);
+            _main.OnFilterPreferencesChanged(saveOnly: true);
+            Render(force: true);
+            e.Handled = true;
+        };
+        category.DragOver += (_, e) =>
+        {
+            e.Effects = e.Data.GetDataPresent(StationDrag) ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        };
+        return outer;
+    }
+
+    private Border BuildPlayerCard(string id, string name, IReadOnlyList<PassiveRow> items,
+        IReadOnlyList<string> ownerOrder, ClaimViewPreferences prefs)
+    {
+        var kind = ClaimAccess.Classify(_snapshot!.Claim, id);
+        var color = kind switch
+        {
+            OwnerKind.Member => "#1F7046",
+            OwnerKind.NoPermissions => "#99641F",
+            _ => "#872B2D"
+        };
+        var card = new Border
+        {
+            BorderBrush = Solid("#354152"), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6), Background = Solid("#1A202B"),
+            Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0),
+            AllowDrop = true
+        };
+        var content = new StackPanel();
+        card.Child = content;
+        var title = new DockPanel { Background = Solid(color), LastChildFill = true,
+            Margin = new Thickness(0), Height = 27 };
+        var handle = DragHandle();
+        DockPanel.SetDock(handle, Dock.Right);
+        title.Children.Add(handle);
+        StartDrag(handle, PlayerDrag, id);
+        title.Children.Add(new TextBlock
+        {
+            Text = name, FontSize = 10.5, FontWeight = FontWeights.SemiBold,
+            Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(7, 0, 2, 0), TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        content.Children.Add(title);
+        var lines = new StackPanel { Margin = new Thickness(6, 5, 6, 5) };
+        foreach (var row in items)
+        {
+            var line = new Grid { Margin = new Thickness(0, 2, 0, 3) };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var product = Label($"{row.Product} ×{row.Quantity:N0}", 10);
+            product.TextTrimming = TextTrimming.CharacterEllipsis;
+            product.ToolTip = $"{row.Product} · {row.Quantity:N0} jobs";
+            product.Margin = new Thickness(0, 0, 5, 0);
+            line.Children.Add(product);
+            var end = new StackPanel { Orientation = Orientation.Horizontal };
+            var status = row.Status switch
+            {
+                "Complete" => "✓ ",
+                "Processing" => "⚙ ",
+                "Queued" => "⌛ ",
+                _ => "? "
+            };
+            end.Children.Add(new TextBlock
+            {
+                Text = status, Foreground = row.Status == "Complete" ? Solid("#56D49B") : Brushes.LightGray,
+                FontSize = 10, VerticalAlignment = VerticalAlignment.Center
+            });
+            var remaining = Label(StatusText(row), 10);
+            if (row.FinishesAt is DateTimeOffset finish && row.Status == "Processing")
+                _timers.Add((remaining, finish));
+            end.Children.Add(remaining);
+            Grid.SetColumn(end, 1);
+            line.Children.Add(end);
+            lines.Children.Add(line);
+        }
+        content.Children.Add(lines);
+        card.Drop += (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(PlayerDrag)) return;
+            if (e.Data.GetData(PlayerDrag) is not string source) return;
+            var order = prefs.PlayerOrder;
+            PassivePresentation.MoveBefore(order, source, id, ownerOrder);
+            _main.OnFilterPreferencesChanged(saveOnly: true);
+            Render(force: true);
+            e.Handled = true;
+        };
+        card.DragOver += (_, e) =>
+        {
+            e.Effects = e.Data.GetDataPresent(PlayerDrag) ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        };
+        return card;
+    }
+
+    private static TextBlock DragHandle() => new()
+    {
+        Text = "⠿", Foreground = Brushes.LightGray, FontSize = 15,
+        Margin = new Thickness(5, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
+        Cursor = Cursors.SizeAll, ToolTip = "Drag to rearrange"
+    };
+
+    private static void StartDrag(TextBlock handle, string type, string value)
+    {
+        Point start = default;
+        bool pressed = false;
+        handle.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            pressed = true;
+            start = e.GetPosition(handle);
+        };
+        handle.PreviewMouseLeftButtonUp += (_, _) => pressed = false;
+        handle.MouseMove += (_, e) =>
+        {
+            if (!pressed || e.LeftButton != MouseButtonState.Pressed) return;
+            var at = e.GetPosition(handle);
+            if (Math.Abs(at.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(at.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+            pressed = false;
+            DragDrop.DoDragDrop(handle, new DataObject(type, value), DragDropEffects.Move);
+        };
+    }
+
+    private static string StatusText(PassiveRow row) =>
+        row.Status == "Complete" ? "Complete" :
+        row.Status == "Queued" ? "Queued" :
+        row.Status == "Processing" && row.FinishesAt is DateTimeOffset end
+            ? Countdown(end) : row.Status == "Processing" ? "Time unknown" : row.Status;
+
+    private static string Countdown(DateTimeOffset end)
+    {
+        var span = end - DateTimeOffset.UtcNow;
+        if (span <= TimeSpan.Zero) return "Finishing";
+        // Ceil to avoid showing zero while the server is still processing.
+        var seconds = (long)Math.Ceiling(span.TotalSeconds);
+        var hours = seconds / 3600;
+        return $"{hours:00}:{(seconds / 60) % 60:00}:{seconds % 60:00}";
+    }
+
+    private void TickTimers()
+    {
+        if (!IsVisible) return;
+        foreach (var (label, finish) in _timers)
+            if (label.IsVisible) label.Text = Countdown(finish);
+    }
+
+    private void CategoryScroll_SizeChanged(object sender, SizeChangedEventArgs e) => ResizeCards();
+
+    private void ResizeCards()
+    {
+        if (_cards.Count == 0) return;
+        var space = Math.Max(190, CategoryScroll.ViewportWidth - 12);
+        var count = Math.Max(1, (int)(space / 225));
+        var width = Math.Max(184, Math.Floor(space / count) - 6);
+        if (Math.Abs(width - _lastCardWidth) < .5) return;
+        _lastCardWidth = width;
+        foreach (var card in _cards) card.Width = width;
+    }
+
+    private static TextBlock Label(string text, double size, FontWeight? weight = null)
+    {
+        var block = new TextBlock
+        {
+            Text = text, FontSize = size, FontWeight = weight ?? FontWeights.Normal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        block.SetResourceReference(TextBlock.ForegroundProperty, "DisplayTextBrush");
+        return block;
+    }
+
+    private static Border Count(string name, int count, string color) => new()
+    {
+        Background = Solid(color), CornerRadius = new CornerRadius(4),
+        Margin = new Thickness(0, 0, 5, 0), Padding = new Thickness(5, 3, 5, 3),
+        Child = new TextBlock
+        {
+            Text = $"{name}: {count:N0}", FontSize = 10, FontWeight = FontWeights.SemiBold,
+            Foreground = Brushes.White
+        }
+    };
+
+    private static SolidColorBrush Solid(string code) =>
+        new((Color)ColorConverter.ConvertFromString(code));
+
+    private void SavePlacement()
+    {
+        var bounds = WindowState == WindowState.Normal
+            ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        if (bounds.IsEmpty || !double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y) ||
+            !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) ||
+            bounds.Width < MinWidth || bounds.Height < MinHeight) return;
+        _settings.PassiveWindowLeft = bounds.Left;
+        _settings.PassiveWindowTop = bounds.Top;
+        _settings.PassiveWindowWidth = bounds.Width;
+        _settings.PassiveWindowHeight = bounds.Height;
+        _main.OnFilterPreferencesChanged(saveOnly: true);
+    }
+
+    private void RestorePlacement()
+    {
+        if (_settings.PassiveWindowLeft is not double left ||
+            _settings.PassiveWindowTop is not double top ||
+            _settings.PassiveWindowWidth is not double width ||
+            _settings.PassiveWindowHeight is not double height) return;
+        var desktop = SystemParameters.WorkArea;
+        if (!double.IsFinite(left) || !double.IsFinite(top) ||
+            !double.IsFinite(width) || !double.IsFinite(height) ||
+            width < MinWidth || height < MinHeight || width > 16384 || height > 16384)
+            return;
+        if (left + 100 > desktop.Right || left + width - 100 < desktop.Left ||
+            top + 34 > desktop.Bottom || top < desktop.Top)
+        {
+            left = desktop.Left + (desktop.Width - width) / 2;
+            top = desktop.Top + (desktop.Height - height) / 2;
+        }
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = left; Top = top; Width = width; Height = height;
+    }
+
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1) DragMove();
+    }
+
+    private void HideButton_Click(object sender, RoutedEventArgs e) => Close();
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState.Minimized;
+
+    private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (sender is not Thumb grip || grip.Tag is not string edge) return;
+        var left = edge is "Left" or "TL" or "BL";
+        var right = edge is "Right" or "TR" or "BR";
+        var top = edge is "Top" or "TL" or "TR";
+        var bottom = edge is "Bottom" or "BL" or "BR";
+        if (left)
+        {
+            var delta = Math.Min(e.HorizontalChange, Width - MinWidth);
+            Width -= delta; Left += delta;
+        }
+        if (right) Width = Math.Max(MinWidth, Width + e.HorizontalChange);
+        if (top)
+        {
+            var delta = Math.Min(e.VerticalChange, Height - MinHeight);
+            Height -= delta; Top += delta;
+        }
+        if (bottom) Height = Math.Max(MinHeight, Height + e.VerticalChange);
+    }
+}
