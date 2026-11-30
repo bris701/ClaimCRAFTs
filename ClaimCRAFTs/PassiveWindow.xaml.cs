@@ -28,7 +28,6 @@ public partial class PassiveWindow : Window
     private readonly Dictionary<string, SolidColorBrush> _surfaces =
         new(StringComparer.OrdinalIgnoreCase);
     private CraftSnapshot? _snapshot;
-    private string? _lastClaimId;
     private bool _shutdown;
     private bool _needRebuild = true;
     private double _lastCardWidth;
@@ -98,6 +97,7 @@ public partial class PassiveWindow : Window
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null || a.Claim.Id != b.Claim.Id ||
             a.Passives.Count != b.Passives.Count ||
+            a.Claim.Name != b.Claim.Name || a.Claim.OwnerId != b.Claim.OwnerId ||
             a.Claim.Members.Count != b.Claim.Members.Count) return false;
         foreach (var member in a.Claim.Members)
             if (!b.Claim.Members.TryGetValue(member.Key, out var other) || other != member.Value)
@@ -139,7 +139,6 @@ public partial class PassiveWindow : Window
             return;
         }
         var claim = _snapshot.Claim;
-        _lastClaimId = claim.Id;
         HeaderLabel.Text = $"ClaimCRAFTs Passives - {claim.Name}";
         var settings = _settings.ForClaim(claim.Id);
         var filters = settings.Passive;
@@ -166,7 +165,7 @@ public partial class PassiveWindow : Window
         {
             var stationRows = rows.Where(r => r.Station == station).ToArray();
             if (stationRows.Length == 0) continue;
-            var section = BuildCategory(station, stationRows, orderedOwners, allOwners, settings);
+            var section = BuildCategory(station, stationRows, orderedOwners, settings);
             CategoriesHost.Children.Add(section);
         }
         Dispatcher.BeginInvoke(new Action(() =>
@@ -198,7 +197,10 @@ public partial class PassiveWindow : Window
                 OwnerKind.NoPermissions => preferences.Passive.NoPermissions,
                 _ => preferences.Passive.NonMembers
             };
-            var count = _snapshot!.Passives.Count(c => ClaimAccess.Classify(claim, c.OwnerId) == kind);
+            var count = _snapshot!.Passives.Count(c =>
+                (preferences.Passive.AllPlayers ||
+                 preferences.Passive.PlayerIds.Contains(c.OwnerId, StringComparer.Ordinal)) &&
+                ClaimAccess.Classify(claim, c.OwnerId) == kind);
             var (name, color) = kind switch
             {
                 OwnerKind.Member => ("Members", "#1F7046"),
@@ -242,8 +244,7 @@ public partial class PassiveWindow : Window
     }
 
     private UIElement BuildCategory(string station, IReadOnlyList<PassiveRow> rows,
-        IReadOnlyList<string> ownerOrder, IEnumerable<(string Id, string Name)> allOwners,
-        ClaimViewPreferences prefs)
+        IReadOnlyList<string> ownerOrder, ClaimViewPreferences prefs)
     {
         var outer = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
         var bar = new DockPanel { LastChildFill = true, AllowDrop = true };
