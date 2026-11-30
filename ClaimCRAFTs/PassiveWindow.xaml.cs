@@ -225,7 +225,9 @@ public partial class PassiveWindow : Window
         var players = _snapshot!.Passives.Select(c =>
             (c.OwnerId, ClaimAccess.OwnerName(claim, c.OwnerId, c.OwnerName)));
         var picker = new CharacterFilterButton();
-        picker.Configure(players, preferences.Passive, () => _main.OnFilterPreferencesChanged());
+        picker.Configure(players.Concat(claim.Members.Values.Select(member =>
+            (member.Id, member.Name))), preferences.Passive,
+            () => _main.OnFilterPreferencesChanged());
         controls.Children.Add(picker);
         var sync = new CheckBox
         {

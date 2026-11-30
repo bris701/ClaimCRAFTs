@@ -95,7 +95,8 @@ public partial class MainWindow
         if (_snapshot is null) return container;
         var picker = new CharacterFilterButton();
         picker.Configure(
-            _snapshot.Projects.Select(c => (c.OwnerId, OwnerName(c))),
+            _snapshot.Projects.Select(c => (c.OwnerId, OwnerName(c)))
+                .Concat(_snapshot.Claim.Members.Values.Select(member => (member.Id, member.Name))),
             _settings.ForClaim(_snapshot.Claim.Id).Main,
             () => OnFilterPreferencesChanged());
         container.Children.Add(picker);
