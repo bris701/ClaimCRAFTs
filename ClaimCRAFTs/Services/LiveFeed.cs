@@ -40,7 +40,7 @@ public sealed class LiveFeed : IDisposable
             try
             {
                 await socket.ConnectAsync(new Uri(SocketUrl), cancellationToken);
-                var topics = new[] { "claim_crafting", $"claim_crafting.{claimId}", $"claim_craft_progress.{claimId}" };
+                var topics = new[] { "claim_crafting", $"claim_crafting.{claimId}", $"claim_craft_progress.{claimId}", $"claim_passive_craft.{claimId}" };
                 await SendAsync(socket, JsonSerializer.Serialize(new { t = "Subscribe", c = new { topics } }), cancellationToken);
                 ConnectionChanged?.Invoke(true);
                 delaySeconds = 2;
@@ -109,7 +109,10 @@ public sealed class LiveFeed : IDisposable
                 JsonData.Id(content, "claim_id"),
                 JsonData.Id(content, "craft_id"),
                 JsonData.Int64(content, "progress"),
-                JsonData.DateTime(content, "lock_expiration")));
+                JsonData.DateTime(content, "lock_expiration"),
+                JsonData.String(content, "status"),
+                JsonData.Int64(content, "slot"),
+                JsonData.DateTime(content, "timestamp")));
         }
     }
 

@@ -17,6 +17,53 @@ public sealed class UserSettings
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
+    public double? PassiveWindowLeft { get; set; }
+    public double? PassiveWindowTop { get; set; }
+    public double? PassiveWindowWidth { get; set; }
+    public double? PassiveWindowHeight { get; set; }
+    public bool SyncMembershipFilters { get; set; } = true;
+    public List<SavedClaim> Favorites { get; set; } = [];
+    public Dictionary<string, ClaimViewPreferences> ClaimViews { get; set; } = new(StringComparer.Ordinal);
+
+    public ClaimViewPreferences ForClaim(string claimId)
+    {
+        ClaimViews ??= new(StringComparer.Ordinal);
+        return ClaimViews.TryGetValue(claimId, out var value)
+            ? value : ClaimViews[claimId] = new ClaimViewPreferences();
+    }
+}
+
+public sealed class SavedClaim
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int Region { get; set; }
+}
+
+public sealed class ViewFilters
+{
+    public bool Members { get; set; } = true;
+    public bool NoPermissions { get; set; } = true;
+    public bool NonMembers { get; set; } = true;
+    public bool AllPlayers { get; set; } = true;
+    public List<string> PlayerIds { get; set; } = [];
+
+    public bool Includes(string ownerId, ClaimCRAFTs.Models.OwnerKind kind) =>
+        (kind switch
+        {
+            ClaimCRAFTs.Models.OwnerKind.Member => Members,
+            ClaimCRAFTs.Models.OwnerKind.NoPermissions => NoPermissions,
+            _ => NonMembers
+        }) && (AllPlayers || (PlayerIds?.Contains(ownerId, StringComparer.Ordinal) ?? false));
+}
+
+public sealed class ClaimViewPreferences
+{
+    public ViewFilters Main { get; set; } = new();
+    public ViewFilters Passive { get; set; } = new();
+    public List<string> PlayerOrder { get; set; } = [];
+    public List<string> StationOrder { get; set; } = [];
+    public List<string> CollapsedPassiveCategories { get; set; } = [];
 }
 
 public static class SettingsStore
