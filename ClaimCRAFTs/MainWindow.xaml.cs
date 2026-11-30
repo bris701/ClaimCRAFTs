@@ -224,7 +224,8 @@ public partial class MainWindow : Window
             else if (message.ClaimId == _selectedClaimId)
                 RequestRefresh();
         }
-        else if (message.Type == "PassiveCraftChanged" && message.ClaimId == _selectedClaimId)
+        else if (message.Type == "PassiveCraftChanged" && message.ClaimId == _selectedClaimId &&
+                 _passiveWindow?.IsVisible == true)
         {
             // REST is authoritative; one shared throttled refresh handles newly queued,
             // processing and completed jobs without an extra WebSocket or polling loop.
@@ -340,7 +341,8 @@ public partial class MainWindow : Window
                     try
                     {
                         var cachedClaim = includeClaimDetails ? null : _snapshot?.Claim;
-                        var snapshot = await _api.FetchSnapshotAsync(id, cachedClaim, token);
+                        var snapshot = await _api.FetchSnapshotAsync(id, cachedClaim,
+                                _passiveWindow?.IsVisible == true, token);
                         if (_closing || version != _selectionVersion) continue;
                         var displayChanged = _snapshot is null || !SameDisplay(_snapshot, snapshot);
                         _snapshot = snapshot;

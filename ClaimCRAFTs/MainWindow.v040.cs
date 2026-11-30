@@ -119,8 +119,11 @@ public partial class MainWindow
             _passiveWindow.Close(); // Closing hides the secondary window.
             return;
         }
-        _passiveWindow.UpdateSnapshot(_snapshot);
+        // When the companion is hidden, the main overlay avoids fetching passive
+        // jobs entirely. Reopening explicitly requests a fresh combined snapshot.
+        _passiveWindow.UpdateSnapshot(null);
         _passiveWindow.Open();
+        RequestRefresh();
     }
 
     private void ClaimSelectorButton_Click(object sender, RoutedEventArgs e)

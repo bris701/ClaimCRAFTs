@@ -39,7 +39,7 @@ public sealed class ApiClient : IDisposable
             JsonData.Int64(row, "tier") is long tier ? (int)tier : null)).ToArray();
     }
 
-    public async Task<CraftSnapshot> FetchSnapshotAsync(string claimId, ClaimDetails? cachedClaim, CancellationToken token)
+    public async Task<CraftSnapshot> FetchSnapshotAsync(string claimId, ClaimDetails? cachedClaim, bool includePassive, CancellationToken token)
     {
         var safeId = JsonData.ValidateId(claimId);
         // Claim details can contain large inventory/building data that this overlay never uses.
@@ -48,15 +48,15 @@ public sealed class ApiClient : IDisposable
         if (cachedClaim is not null && cachedClaim.Id == safeId)
         {
             using var craftingOnly = await GetJsonAsync(
-                $"/api/bitcraft/claims/{safeId}/crafting?include_private=false&include_passive=true", token);
-            return new CraftSnapshot(cachedClaim, ParseCrafts(craftingOnly.RootElement), ParsePassives(craftingOnly.RootElement));
+                $"/api/bitcraft/claims/{safeId}/crafting?include_private=false&include_passive={includePassive.ToString().ToLowerInvariant()}", token);
+            return new CraftSnapshot(cachedClaim, ParseCrafts(craftingOnly.RootElement), (includePassive ? ParsePassives(craftingOnly.RootElement) : []));
         }
 
         // Initial/full refresh: two read-only requests in parallel, no per-project REST calls.
         using var claimTaskCancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         var detailsTask = GetJsonAsync($"/api/bitcraft/claims/{safeId}", claimTaskCancel.Token);
         var craftingTask = GetJsonAsync(
-            $"/api/bitcraft/claims/{safeId}/crafting?include_private=false&include_passive=true", claimTaskCancel.Token);
+            $"/api/bitcraft/claims/{safeId}/crafting?include_private=false&include_passive={includePassive.ToString().ToLowerInvariant()}", claimTaskCancel.Token);
         JsonDocument? details = null;
         JsonDocument? crafts = null;
         try
@@ -64,7 +64,7 @@ public sealed class ApiClient : IDisposable
             await Task.WhenAll(detailsTask, craftingTask);
             details = await detailsTask;
             crafts = await craftingTask;
-            return new CraftSnapshot(ParseClaim(details.RootElement), ParseCrafts(crafts.RootElement), ParsePassives(crafts.RootElement));
+            return new CraftSnapshot(ParseClaim(details.RootElement), ParseCrafts(crafts.RootElement), (includePassive ? ParsePassives(crafts.RootElement) : []));
         }
         catch
         {
