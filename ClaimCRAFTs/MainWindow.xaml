@@ -51,11 +51,12 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Button x:Name="ClaimSelectorButton" Grid.Column="0" Style="{StaticResource ClaimSelectorButton}"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                     Height="27" Padding="10,3" Click="ClaimSelectorButton_Click"
-                    ToolTip="Select a favorite claim or search for another">
+                    ToolTip="Search and select a claim">
             <Grid HorizontalAlignment="Stretch" VerticalAlignment="Center">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -70,7 +71,11 @@
                          HorizontalAlignment="Right" Margin="9,0,0,0"/>
             </Grid>
             </Button>
-            <Button x:Name="PassivesButton" Grid.Column="1" Content="Passives" Height="27"
+            <Button x:Name="FavoritesButton" Grid.Column="1" Content="★"
+                    Width="27" Height="27" FontSize="16" Padding="0"
+                    Margin="5,0,0,0" Style="{StaticResource PrimaryButton}"
+                    ToolTip="Favorite claims" Click="FavoritesButton_Click"/>
+            <Button x:Name="PassivesButton" Grid.Column="2" Content="Passives" Height="27"
                     Padding="9,3" Margin="5,0,0,0" Style="{StaticResource PrimaryButton}"
                     ToolTip="Open or hide the passive crafting monitor"
                     Click="PassivesButton_Click" />
@@ -149,9 +154,6 @@
               </Grid>
               <TextBlock x:Name="SearchStatus" Text="Type a claim name and select Search."
                          Foreground="#9BA8B8" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,4"/>
-              <TextBlock Text="FAVORITE CLAIMS" Foreground="#9BA8B8" FontWeight="Bold"
-                         FontSize="10" Margin="0,4,0,4"/>
-              <StackPanel x:Name="FavoriteResults" Margin="0,0,0,8"/>
               <StackPanel x:Name="SearchResults" Margin="0,0,0,12" />
 
               <TextBlock Text="BACKGROUND OPACITY" Foreground="#9BA8B8" FontWeight="Bold" FontSize="10" Margin="0,0,0,2"/>

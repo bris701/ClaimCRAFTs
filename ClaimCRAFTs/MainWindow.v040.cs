@@ -123,49 +123,222 @@ public partial class MainWindow
         RequestRefresh();
     }
 
+    private System.Windows.Controls.Primitives.Popup? _claimSearchPopup;
+
     private void ClaimSelectorButton_Click(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = ClaimSelectorButton, MinWidth = 250 };
-        menu.Items.Add(new MenuItem { Header = "Favorite claims", IsEnabled = false });
-        foreach (var favorite in _settings.Favorites.ToArray())
+        if (_claimSearchPopup?.IsOpen == true)
         {
-            var saved = favorite;
-            var panel = new DockPanel { MinWidth = 210, LastChildFill = true };
-            var remove = new Button
-            {
-                Content = "★", Foreground = Brushes.Gold, Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0), Cursor = Cursors.Hand, FontSize = 14,
-                ToolTip = "Remove from favorites", Width = 25
-            };
-            DockPanel.SetDock(remove, Dock.Right);
-            panel.Children.Add(remove);
-            panel.Children.Add(new TextBlock
-            {
-                Text = saved.Name, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 5, 0), FontSize = 11
-            });
-            var item = new MenuItem { Header = panel };
-            item.Click += (_, _) =>
-            {
-                SelectClaim(new ClaimOption(saved.Id, saved.Name, saved.Region, null));
-                menu.IsOpen = false;
-            };
-            remove.Click += (_, args) =>
-            {
-                args.Handled = true;
-                ToggleFavorite(new ClaimOption(saved.Id, saved.Name, saved.Region, null));
-                menu.IsOpen = false;
-            };
-            menu.Items.Add(item);
+            _claimSearchPopup.IsOpen = false;
+            return;
         }
-        if (_settings.Favorites.Count == 0)
-            menu.Items.Add(new MenuItem { Header = "No favorites yet", IsEnabled = false });
-        menu.Items.Add(new Separator());
-        var search = new MenuItem { Header = "Search / add claims…" };
-        search.Click += (_, _) => OpenSettings();
-        menu.Items.Add(search);
-        ClaimSelectorButton.ContextMenu = menu;
-        menu.IsOpen = true;
+
+        // Search is always at the top. Only the results scroll. This panel is
+        // separate from the favorite-claims menu next to the claim selector.
+        var root = new StackPanel();
+        var search = new TextBox
+        {
+            Height = 30, FontSize = 12.5,
+            Background = new SolidColorBrush(Color.FromRgb(13, 17, 24)),
+            Foreground = Brushes.White, CaretBrush = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(56, 69, 87)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 4, 8, 4),
+            Margin = new Thickness(7, 7, 7, 4),
+            ToolTip = "Search claim names"
+        };
+        root.Children.Add(search);
+        var status = new TextBlock
+        {
+            Text = "Type at least two characters to search.",
+            Foreground = Brushes.LightGray, FontSize = 10.5,
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(9, 2, 9, 5)
+        };
+        root.Children.Add(status);
+        var results = new StackPanel();
+        var scroll = new ScrollViewer
+        {
+            Content = results, MaxHeight = 310,
+            Margin = new Thickness(5, 0, 3, 5),
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        scroll.Resources[typeof(ScrollBar)] = FindResource("DarkScrollBar");
+        root.Children.Add(scroll);
+        var panel = new Border
+        {
+            Child = root,
+            Background = new SolidColorBrush(Color.FromRgb(23, 30, 40)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(56, 69, 87)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Width = Math.Max(310, ClaimSelectorButton.ActualWidth)
+        };
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            Child = panel,
+            PlacementTarget = ClaimSelectorButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            VerticalOffset = 2,
+            StaysOpen = false,
+            AllowsTransparency = true
+        };
+        _claimSearchPopup = popup;
+        CancellationTokenSource? request = null;
+
+        async Task SearchAsync(string query, CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(400, token);
+                if (query.Length < 2)
+                {
+                    if (popup.IsOpen)
+                    {
+                        results.Children.Clear();
+                        status.Text = "Type at least two characters to search.";
+                    }
+                    return;
+                }
+                var found = await _api.SearchClaimsAsync(query, token);
+                if (token.IsCancellationRequested || !popup.IsOpen || _claimSearchPopup != popup)
+                    return;
+                results.Children.Clear();
+                status.Text = found.Count == 0 ? "No matching claims found."
+                    : $"{found.Count} claim{(found.Count == 1 ? "" : "s")} found.";
+                foreach (var claim in found)
+                {
+                    var item = claim;
+                    var row = new DockPanel
+                    {
+                        LastChildFill = true, Margin = new Thickness(3, 0, 3, 3)
+                    };
+                    var star = FavoriteStar(item);
+                    DockPanel.SetDock(star, Dock.Right);
+                    row.Children.Add(star);
+                    var button = new Button
+                    {
+                        Content = $"{item.Name} · Region {item.Region}",
+                        Foreground = Brushes.White,
+                        Background = new SolidColorBrush(Color.FromRgb(32, 42, 55)),
+                        HorizontalContentAlignment = HorizontalAlignment.Left,
+                        BorderThickness = new Thickness(0),
+                        Padding = new Thickness(8, 6, 8, 6),
+                        FontSize = 11, Cursor = Cursors.Hand,
+                        ToolTip = $"Select {item.Name}"
+                    };
+                    button.Click += (_, _) =>
+                    {
+                        popup.IsOpen = false;
+                        SelectClaim(item);
+                    };
+                    row.Children.Add(button);
+                    results.Children.Add(row);
+                }
+                scroll.ScrollToTop();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                if (!popup.IsOpen || token.IsCancellationRequested) return;
+                status.Text = $"Search failed: {error.Message}";
+            }
+        }
+
+        search.TextChanged += (_, _) =>
+        {
+            request?.Cancel();
+            request?.Dispose();
+            request = new CancellationTokenSource();
+            status.Text = "Searching…";
+            _ = SearchAsync(search.Text.Trim(), request.Token);
+        };
+        popup.Closed += (_, _) =>
+        {
+            request?.Cancel();
+            request?.Dispose();
+            if (_claimSearchPopup == popup) _claimSearchPopup = null;
+        };
+        popup.IsOpen = true;
+        Dispatcher.BeginInvoke(new Action(() => search.Focus()));
+    }
+
+    private void FavoritesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var root = new StackPanel { MinWidth = 210 };
+        root.Children.Add(new TextBlock
+        {
+            Text = "Favorite claims", FontSize = 11,
+            Foreground = Brushes.LightGray, FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(9, 8, 6, 6)
+        });
+        var rows = new StackPanel();
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = FavoritesButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            VerticalOffset = 2, StaysOpen = false, AllowsTransparency = true
+        };
+        void Rebuild()
+        {
+            rows.Children.Clear();
+            if (_settings.Favorites.Count == 0)
+                rows.Children.Add(new TextBlock
+                {
+                    Text = "No favorites yet. Star a search result.",
+                    Foreground = Brushes.LightGray, FontSize = 10.5,
+                    Margin = new Thickness(9, 6, 9, 10)
+                });
+            foreach (var saved in _settings.Favorites.ToArray())
+            {
+                var claim = new ClaimOption(saved.Id, saved.Name, saved.Region, null);
+                var row = new DockPanel { LastChildFill = true, Margin = new Thickness(4, 1, 4, 1) };
+                var star = new Button
+                {
+                    Content = "★", Foreground = Brushes.Gold,
+                    Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                    Width = 29, FontSize = 16, Cursor = Cursors.Hand,
+                    ToolTip = "Remove from favorites"
+                };
+                DockPanel.SetDock(star, Dock.Right);
+                row.Children.Add(star);
+                var pick = new Button
+                {
+                    Content = claim.Name, Foreground = Brushes.White,
+                    Background = new SolidColorBrush(Color.FromRgb(32, 42, 55)),
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(7, 6, 7, 6),
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    FontSize = 11, Cursor = Cursors.Hand
+                };
+                pick.Click += (_, _) =>
+                {
+                    popup.IsOpen = false;
+                    SelectClaim(claim);
+                };
+                star.Click += (_, _) => { ToggleFavorite(claim); Rebuild(); };
+                row.Children.Add(pick);
+                rows.Children.Add(row);
+            }
+        }
+        var scroll = new ScrollViewer
+        {
+            Content = rows, MaxHeight = 320,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Margin = new Thickness(4, 0, 4, 6)
+        };
+        scroll.Resources[typeof(ScrollBar)] = FindResource("DarkScrollBar");
+        root.Children.Add(scroll);
+        popup.Child = new Border
+        {
+            Child = root,
+            Background = new SolidColorBrush(Color.FromRgb(23, 30, 40)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(56, 69, 87)),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7)
+        };
+        Rebuild();
+        popup.IsOpen = true;
     }
 
     private bool IsFavorite(string claimId) =>
@@ -180,7 +353,6 @@ public partial class MainWindow
             Id = claim.Id, Name = claim.Name, Region = claim.Region
         });
         SaveSettings();
-        RefreshFavoriteResults();
     }
 
     private Button FavoriteStar(ClaimOption claim)
@@ -202,37 +374,5 @@ public partial class MainWindow
         return star;
     }
 
-    private void RefreshFavoriteResults()
-    {
-        FavoriteResults.Children.Clear();
-        foreach (var saved in _settings.Favorites.ToArray())
-        {
-            var claim = new ClaimOption(saved.Id, saved.Name, saved.Region, null);
-            var row = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 4) };
-            var star = FavoriteStar(claim);
-            DockPanel.SetDock(star, Dock.Right);
-            row.Children.Add(star);
-            var button = new Button
-            {
-                Content = saved.Name, Style = (Style)FindResource("SecondaryButton"),
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(8, 6, 8, 6)
-            };
-            button.Click += (_, _) =>
-            {
-                SelectClaim(claim);
-                SettingsView.Visibility = Visibility.Collapsed;
-                OverviewView.Visibility = Visibility.Visible;
-            };
-            row.Children.Add(button);
-            FavoriteResults.Children.Add(row);
-        }
-        if (FavoriteResults.Children.Count == 0)
-            FavoriteResults.Children.Add(new TextBlock
-            {
-                Text = "Star a search result to save it here.",
-                Foreground = Brushes.DarkGray, FontSize = 10,
-                Margin = new Thickness(0, 0, 0, 5)
-            });
-    }
+
 }

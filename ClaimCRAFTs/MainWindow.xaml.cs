@@ -795,7 +795,6 @@ public partial class MainWindow : Window
     {
         OverviewView.Visibility = Visibility.Collapsed;
         SettingsView.Visibility = Visibility.Visible;
-        RefreshFavoriteResults();
         ClaimSearchInput.Focus();
     }
 
