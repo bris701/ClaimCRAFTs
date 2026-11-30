@@ -38,6 +38,8 @@ public partial class PassiveWindow
         }
     }
 
+    private void DragGhostRendering(object? sender, EventArgs e) => MoveDragGhostToCursor();
+
     private void MoveDragGhostToCursor()
     {
         if (_dragGhost is null || _dragLayer is null || !GetCursorPos(out var cursor))
@@ -79,11 +81,17 @@ internal sealed class DragGhostAdorner : Adorner
         : base(adorned)
     {
         IsHitTestVisible = false;
-        _width = Math.Clamp(source.ActualWidth, 100, 350);
-        _height = Math.Clamp(source.ActualHeight, 27, 170);
-        _anchor = new Point(Math.Clamp(anchor.X, 0, _width - 1),
-                            Math.Clamp(anchor.Y, 0, _height - 1));
-        var bitmap = Capture(source, _width, _height);
+        // Always capture the ENTIRE station/player box, not just its top-left
+        // 350x170 fragment. Scale oversized stations down as a whole so drag
+        // bitmaps remain bounded even when a station has hundreds of crafts.
+        var sourceWidth = Math.Max(1, source.ActualWidth);
+        var sourceHeight = Math.Max(1, source.ActualHeight);
+        var scale = Math.Min(1, Math.Min(850 / sourceWidth, 900 / sourceHeight));
+        _width = Math.Max(1, sourceWidth * scale);
+        _height = Math.Max(1, sourceHeight * scale);
+        _anchor = new Point(Math.Clamp(anchor.X * scale, 0, _width - 1),
+                            Math.Clamp(anchor.Y * scale, 0, _height - 1));
+        var bitmap = Capture(source, sourceWidth, sourceHeight, _width, _height);
         _ghost = new Border
         {
             Child = new Image { Source = bitmap, Width = _width, Height = _height,
@@ -99,7 +107,8 @@ internal sealed class DragGhostAdorner : Adorner
         _children = new VisualCollection(this) { _ghost };
     }
 
-    private static ImageSource Capture(FrameworkElement source, double width, double height)
+    private static ImageSource Capture(FrameworkElement source, double sourceWidth,
+        double sourceHeight, double width, double height)
     {
         var dpi = VisualTreeHelper.GetDpi(source);
         var drawing = new DrawingVisual();
@@ -107,9 +116,9 @@ internal sealed class DragGhostAdorner : Adorner
         {
             var brush = new VisualBrush(source)
             {
-                Stretch = Stretch.None,
+                Stretch = Stretch.Fill,
                 ViewboxUnits = BrushMappingMode.Absolute,
-                Viewbox = new Rect(0, 0, width, height),
+                Viewbox = new Rect(0, 0, sourceWidth, sourceHeight),
                 ViewportUnits = BrushMappingMode.Absolute,
                 Viewport = new Rect(0, 0, width, height)
             };
