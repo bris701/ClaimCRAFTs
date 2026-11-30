@@ -112,13 +112,20 @@ user.PassiveWindowTop = 321;
 user.PassiveWindowWidth = 650;
 user.PassiveWindowHeight = 550;
 user.PassiveDockSide = "Bottom";
+user.PassiveDockConfirmed = true;
+user.ForClaim("55").FavoriteCharacterIds.Add("44");
 var savedSettings = JsonSerializer.Deserialize<UserSettings>(JsonSerializer.Serialize(user))!;
 Check(savedSettings.PassiveWindowLeft == 122 &&
       savedSettings.PassiveWindowTop == 321 &&
       savedSettings.PassiveWindowWidth == 650 &&
       savedSettings.PassiveWindowHeight == 550 &&
-      savedSettings.PassiveDockSide == "Bottom",
+      savedSettings.PassiveDockSide == "Bottom" &&
+      savedSettings.PassiveDockConfirmed,
     "Passive geometry and docking survive settings serialization");
+Check(savedSettings.ForClaim("55").FavoriteCharacterIds.SequenceEqual(["44"]),
+    "Per-claim character favorites survive settings serialization");
+Check(!new UserSettings { PassiveDockSide = "Right" }.PassiveDockConfirmed,
+    "Legacy inferred docking state does not silently attach windows");
 user.ForClaim("55").Main.AllPlayers = false;
 Check(user.ForClaim("66").Main.AllPlayers && user.ForClaim("55").Passive.AllPlayers,
     "Independent per-claim and per-window filters");
