@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -541,15 +542,66 @@ public partial class PassiveWindow : Window
             !double.IsFinite(width) || !double.IsFinite(height) ||
             width < MinWidth || height < MinHeight || width > 16384 || height > 16384)
             return;
-        if (left + 100 > desktop.Right || left + width - 100 < desktop.Left ||
-            top + 34 > desktop.Bottom || top < desktop.Top)
+        if (!HasVisibleTitleBar(new Rect(left, top, width, height)))
         {
+            // Moving or disconnecting a monitor must not strand the companion.
+            width = Math.Clamp(width, MinWidth, Math.Max(MinWidth, desktop.Width));
+            height = Math.Clamp(height, MinHeight, Math.Max(MinHeight, desktop.Height));
             left = desktop.Left + (desktop.Width - width) / 2;
             top = desktop.Top + (desktop.Height - height) / 2;
         }
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = left; Top = top; Width = width; Height = height;
     }
+
+    // Check an actual attached monitor, not just the virtual desktop rectangle
+    // (which may contain inaccessible gaps on multi-monitor setups).
+    private bool HasVisibleTitleBar(Rect bounds)
+    {
+        var device = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice
+            ?? Matrix.Identity;
+        var start = device.Transform(bounds.TopLeft);
+        var end = device.Transform(new Point(bounds.Right, bounds.Top + 34));
+        var title = new NativeRect
+        {
+            Left = (int)Math.Floor(start.X),
+            Top = (int)Math.Floor(start.Y),
+            Right = (int)Math.Ceiling(end.X),
+            Bottom = (int)Math.Ceiling(end.Y)
+        };
+        var monitor = MonitorFromRect(ref title, 0);
+        if (monitor == IntPtr.Zero) return false;
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info)) return false;
+        var visibleWidth = Math.Min(title.Right, info.Work.Right)
+            - Math.Max(title.Left, info.Work.Left);
+        var visibleHeight = Math.Min(title.Bottom, info.Work.Bottom)
+            - Math.Max(title.Top, info.Work.Top);
+        return visibleWidth >= 100 * Math.Abs(device.M11) &&
+               visibleHeight >= 20 * Math.Abs(device.M22);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public uint Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern IntPtr MonitorFromRect(ref NativeRect rect, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
