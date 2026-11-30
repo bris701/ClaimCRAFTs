@@ -66,6 +66,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(
+            new Uri("pack://application:,,,/Assets/claimcrafts.ico", UriKind.Absolute));
         // Restore after the native window is initialized, when DPI information is available.
         SourceInitialized += (_, _) => RestoreWindowPlacement();
         WindowTitle.Text = $"ClaimCRAFTs v{typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.3.4"}";

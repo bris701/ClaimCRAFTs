@@ -117,7 +117,10 @@ public partial class MainWindow
         _passiveWindow ??= new PassiveWindow(this, _settings) { Owner = this };
         if (_passiveWindow.IsVisible)
         {
-            _passiveWindow.Close(); // Closing hides the secondary window.
+            if (_passiveWindow.WindowState == WindowState.Minimized)
+                _passiveWindow.Open();
+            else
+                _passiveWindow.Close(); // Hiding never exits the app.
             return;
         }
         // When the companion is hidden, the main overlay avoids fetching passive
