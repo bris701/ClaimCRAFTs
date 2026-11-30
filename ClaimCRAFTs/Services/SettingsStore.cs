@@ -23,6 +23,9 @@ public sealed class UserSettings
     public double? PassiveWindowHeight { get; set; }
     // null means pre-docking settings; None means the user detached the window.
     public string? PassiveDockSide { get; set; }
+    // Only explicit user snapping counts as docking. Old inferred side values
+    // must not lock independent windows together after an upgrade.
+    public bool PassiveDockConfirmed { get; set; }
     public bool SyncMembershipFilters { get; set; } = true;
     public List<SavedClaim> Favorites { get; set; } = [];
     public Dictionary<string, ClaimViewPreferences> ClaimViews { get; set; } = new(StringComparer.Ordinal);
@@ -64,6 +67,7 @@ public sealed class ClaimViewPreferences
     public ViewFilters Main { get; set; } = new();
     public ViewFilters Passive { get; set; } = new();
     public List<string> PlayerOrder { get; set; } = [];
+    public List<string> FavoriteCharacterIds { get; set; } = [];
     public List<string> StationOrder { get; set; } = [];
     public List<string> CollapsedPassiveCategories { get; set; } = [];
 }
