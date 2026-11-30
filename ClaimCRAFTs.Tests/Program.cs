@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Windows;
+using ClaimCRAFTs;
 using ClaimCRAFTs.Models;
 using ClaimCRAFTs.Services;
 
@@ -84,7 +86,39 @@ filter.AllPlayers = false; filter.PlayerIds.Add("44");
 Check(filter.Includes("44", OwnerKind.Member) && !filter.Includes("1", OwnerKind.Member), "Multi-character selection");
 filter.PlayerIds.Add("1");
 Check(filter.Includes("1", OwnerKind.Member), "Select multiple characters");
+var mainBounds = new Rect(100, 100, 400, 400);
+Check(PassiveWindow.NearestDockSide(mainBounds,
+    new Rect(508, 120, 350, 330), 30) == PassiveWindow.DockSide.Right,
+    "Magnetic docking snaps beside the right edge");
+Check(PassiveWindow.NearestDockSide(mainBounds,
+    new Rect(-260, 120, 350, 330), 30) == PassiveWindow.DockSide.Left,
+    "Magnetic docking snaps beside the left edge");
+Check(PassiveWindow.NearestDockSide(mainBounds,
+    new Rect(120, -238, 350, 330), 30) == PassiveWindow.DockSide.Top,
+    "Magnetic docking snaps above the window");
+Check(PassiveWindow.NearestDockSide(mainBounds,
+    new Rect(120, 509, 350, 330), 30) == PassiveWindow.DockSide.Bottom,
+    "Magnetic docking snaps below the window");
+Check(PassiveWindow.NearestDockSide(mainBounds,
+    new Rect(507, 800, 350, 330), 30) == PassiveWindow.DockSide.None,
+    "No magnet when windows have no perpendicular overlap");
+Check(PassiveWindow.NearestDockSide(mainBounds,
+    new Rect(560, 110, 350, 330), 30) == PassiveWindow.DockSide.None,
+    "Magnet releases when moved beyond the snap distance");
+
 var user = new UserSettings();
+user.PassiveWindowLeft = 122;
+user.PassiveWindowTop = 321;
+user.PassiveWindowWidth = 650;
+user.PassiveWindowHeight = 550;
+user.PassiveDockSide = "Bottom";
+var savedSettings = JsonSerializer.Deserialize<UserSettings>(JsonSerializer.Serialize(user))!;
+Check(savedSettings.PassiveWindowLeft == 122 &&
+      savedSettings.PassiveWindowTop == 321 &&
+      savedSettings.PassiveWindowWidth == 650 &&
+      savedSettings.PassiveWindowHeight == 550 &&
+      savedSettings.PassiveDockSide == "Bottom",
+    "Passive geometry and docking survive settings serialization");
 user.ForClaim("55").Main.AllPlayers = false;
 Check(user.ForClaim("66").Main.AllPlayers && user.ForClaim("55").Passive.AllPlayers,
     "Independent per-claim and per-window filters");

@@ -9,7 +9,7 @@ namespace ClaimCRAFTs;
 /// </summary>
 public partial class PassiveWindow
 {
-    private enum DockSide { None, Left, Right, Top, Bottom }
+    internal enum DockSide { None, Left, Right, Top, Bottom }
     private DockSide _dockSide;
     private bool _initialPlacementDone;
     private bool _movingFromMain;
@@ -50,7 +50,7 @@ public partial class PassiveWindow
         ActualWidth > 0 ? ActualWidth : Width,
         ActualHeight > 0 ? ActualHeight : Height);
 
-    private DockSide NearestDockSide(Rect main, Rect passive, double radius)
+    internal static DockSide NearestDockSide(Rect main, Rect passive, double radius)
     {
         // Require an overlap on the perpendicular axis to prevent snapping to a
         // distant edge that merely has the same X or Y coordinate.

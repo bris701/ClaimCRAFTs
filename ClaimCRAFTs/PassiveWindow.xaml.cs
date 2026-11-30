@@ -33,7 +33,6 @@ public partial class PassiveWindow : Window
     private bool _needRebuild = true;
     private bool _snapshotDirty = true;
     private bool _dragSessionActive;
-    private double _lastCardWidth;
 
     public PassiveWindow(MainWindow main, UserSettings settings)
     {
@@ -168,7 +167,6 @@ public partial class PassiveWindow : Window
             _stationViews.Clear();
             _cards.Clear();
             _timers.Clear();
-            _lastCardWidth = 0;
             CategoriesHost.Children.Clear();
             SummaryHost.Content = null;
         }
@@ -628,7 +626,6 @@ public partial class PassiveWindow : Window
         var space = Math.Max(190, CategoryScroll.ViewportWidth - 12);
         var count = Math.Max(1, (int)(space / 225));
         var width = Math.Max(184, Math.Floor(space / count) - 6);
-        _lastCardWidth = width;
         foreach (var card in _cards)
             if (!double.IsFinite(card.Width) || Math.Abs(card.Width - width) > .5)
                 card.Width = width;
