@@ -378,21 +378,29 @@ public partial class PassiveWindow : Window
         {
             if (!e.Data.GetDataPresent(StationDrag)) return;
             if (e.Data.GetData(StationDrag) is not string source) return;
-            var order = prefs.StationOrder;
-            var all = PassivePresentation.DefaultStations.Append(PassivePresentation.Other);
-            if (e.GetPosition(bar).Y >= bar.ActualHeight / 2)
-                PassivePresentation.MoveAfter(order, source, station, all);
-            else
-                PassivePresentation.MoveBefore(order, source, station, all);
-            _main.OnFilterPreferencesChanged(saveOnly: true);
-            Render(force: true);
+            CommitStationMove(prefs.StationOrder, source, station,
+                e.GetPosition(bar).Y >= bar.ActualHeight / 2);
+            e.Effects = DragDropEffects.Move;
             e.Handled = true;
         };
         bar.DragOver += (_, e) =>
         {
-            e.Effects = e.Data.GetDataPresent(StationDrag) ? DragDropEffects.Move : DragDropEffects.None;
+            if (!e.Data.GetDataPresent(StationDrag) ||
+                e.Data.GetData(StationDrag) is not string source)
+            {
+                e.Effects = DragDropEffects.None;
+                e.Handled = true;
+                return;
+            }
+            PreviewStationMove(source, station, e.GetPosition(bar).Y >= bar.ActualHeight / 2);
+            e.Effects = DragDropEffects.Move;
             e.Handled = true;
         };
+        bar.DragEnter += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(StationDrag)) bar.Background = Solid("#303B4A");
+        };
+        bar.DragLeave += (_, _) => bar.Background = Brushes.Transparent;
         return view;
     }
 
@@ -470,20 +478,34 @@ public partial class PassiveWindow : Window
         {
             if (!e.Data.GetDataPresent(PlayerDrag)) return;
             if (e.Data.GetData(PlayerDrag) is not string source) return;
-            var order = prefs.PlayerOrder;
-            if (e.GetPosition(card).Y >= card.ActualHeight / 2)
-                PassivePresentation.MoveAfter(order, source, id, ownerOrder);
-            else
-                PassivePresentation.MoveBefore(order, source, id, ownerOrder);
-            _main.OnFilterPreferencesChanged(saveOnly: true);
-            Render(force: true);
+            var after = CategoryScroll.ViewportWidth >= 450
+                ? e.GetPosition(card).X >= card.ActualWidth / 2
+                : e.GetPosition(card).Y >= card.ActualHeight / 2;
+            CommitPlayerMove(prefs.PlayerOrder, source, id, after, ownerOrder);
+            e.Effects = DragDropEffects.Move;
             e.Handled = true;
         };
         card.DragOver += (_, e) =>
         {
-            e.Effects = e.Data.GetDataPresent(PlayerDrag) ? DragDropEffects.Move : DragDropEffects.None;
+            if (!e.Data.GetDataPresent(PlayerDrag) ||
+                e.Data.GetData(PlayerDrag) is not string source)
+            {
+                e.Effects = DragDropEffects.None;
+                e.Handled = true;
+                return;
+            }
+            var after = CategoryScroll.ViewportWidth >= 450
+                ? e.GetPosition(card).X >= card.ActualWidth / 2
+                : e.GetPosition(card).Y >= card.ActualHeight / 2;
+            PreviewPlayerMove(source, id, after);
+            e.Effects = DragDropEffects.Move;
             e.Handled = true;
         };
+        card.DragEnter += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(PlayerDrag)) card.BorderBrush = Solid("#8794FF");
+        };
+        card.DragLeave += (_, _) => card.BorderBrush = Solid("#354152");
         return card;
     }
 
@@ -494,7 +516,7 @@ public partial class PassiveWindow : Window
         Cursor = Cursors.SizeAll, ToolTip = "Drag to rearrange"
     };
 
-    private static void StartDrag(TextBlock handle, string type, string value)
+    private void StartDrag(TextBlock handle, string type, string value)
     {
         Point start = default;
         bool pressed = false;
@@ -512,7 +534,10 @@ public partial class PassiveWindow : Window
                 Math.Abs(at.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
                 return;
             pressed = false;
-            DragDrop.DoDragDrop(handle, new DataObject(type, value), DragDropEffects.Move);
+            _dragCommitted = false;
+            _lastPreviewTarget = null;
+            try { DragDrop.DoDragDrop(handle, new DataObject(type, value), DragDropEffects.Move); }
+            finally { FinishDragPreview(); }
         };
     }
 
