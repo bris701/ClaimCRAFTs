@@ -1,0 +1,156 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace ClaimCRAFTs;
+
+/// <summary>
+/// A single bitmap captured at drag start. The lightweight overlay follows the
+/// pointer, while the actual cards/categories are reordered using existing WPF
+/// controls. No per-frame bitmap rendering or additional windows are required.
+/// </summary>
+public partial class PassiveWindow
+{
+    private DragGhostAdorner? _dragGhost;
+    private AdornerLayer? _dragLayer;
+
+    private void BeginDragGhost(FrameworkElement element, Point grabPosition)
+    {
+        EndDragGhost();
+        var layer = AdornerLayer.GetAdornerLayer(CategoryScroll);
+        if (layer is null || element.ActualWidth < 1 || element.ActualHeight < 1)
+            return;
+        try
+        {
+            _dragGhost = new DragGhostAdorner(CategoryScroll, element, grabPosition);
+            _dragLayer = layer;
+            layer.Add(_dragGhost);
+            MoveDragGhostToCursor();
+        }
+        catch (Exception)
+        {
+            // The visual preview is optional; the real drop/reorder still works
+            // if a display driver cannot capture the snapshot.
+            EndDragGhost();
+        }
+    }
+
+    private void MoveDragGhostToCursor()
+    {
+        if (_dragGhost is null || _dragLayer is null || !GetCursorPos(out var cursor))
+            return;
+        var local = CategoryScroll.PointFromScreen(new Point(cursor.X, cursor.Y));
+        _dragGhost.SetPosition(local);
+        _dragLayer.Update(CategoryScroll);
+    }
+
+    private void EndDragGhost()
+    {
+        if (_dragGhost is not null) _dragLayer?.Remove(_dragGhost);
+        _dragGhost = null;
+        _dragLayer = null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorPoint { public int X, Y; }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out CursorPoint point);
+}
+
+/// <summary>
+/// Clips massive categories to a small, recognizable image. This prevents a
+/// thousand-job station from allocating an enormous drag bitmap.
+/// </summary>
+internal sealed class DragGhostAdorner : Adorner
+{
+    private readonly VisualCollection _children;
+    private readonly Border _ghost;
+    private readonly Point _anchor;
+    private Point _cursor;
+    private readonly double _width;
+    private readonly double _height;
+
+    public DragGhostAdorner(UIElement adorned, FrameworkElement source, Point anchor)
+        : base(adorned)
+    {
+        IsHitTestVisible = false;
+        _width = Math.Clamp(source.ActualWidth, 100, 350);
+        _height = Math.Clamp(source.ActualHeight, 27, 170);
+        _anchor = new Point(Math.Clamp(anchor.X, 0, _width - 1),
+                            Math.Clamp(anchor.Y, 0, _height - 1));
+        var bitmap = Capture(source, _width, _height);
+        _ghost = new Border
+        {
+            Child = new Image { Source = bitmap, Width = _width, Height = _height,
+                                Stretch = Stretch.Fill },
+            Width = _width, Height = _height,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(135, 148, 255)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Background = new SolidColorBrush(Color.FromRgb(26, 32, 43)),
+            Opacity = .90,
+            IsHitTestVisible = false
+        };
+        _children = new VisualCollection(this) { _ghost };
+    }
+
+    private static ImageSource Capture(FrameworkElement source, double width, double height)
+    {
+        var dpi = VisualTreeHelper.GetDpi(source);
+        var drawing = new DrawingVisual();
+        using (var context = drawing.RenderOpen())
+        {
+            var brush = new VisualBrush(source)
+            {
+                Stretch = Stretch.None,
+                ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = new Rect(0, 0, width, height),
+                ViewportUnits = BrushMappingMode.Absolute,
+                Viewport = new Rect(0, 0, width, height)
+            };
+            context.DrawRectangle(brush, null, new Rect(0, 0, width, height));
+        }
+        var bitmap = new RenderTargetBitmap(
+            Math.Max(1, (int)Math.Ceiling(width * dpi.DpiScaleX)),
+            Math.Max(1, (int)Math.Ceiling(height * dpi.DpiScaleY)),
+            96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+        bitmap.Render(drawing);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    public void SetPosition(Point position)
+    {
+        _cursor = position;
+        InvalidateArrange();
+    }
+
+    protected override int VisualChildrenCount => _children.Count;
+    protected override Visual GetVisualChild(int index) => _children[index];
+
+    protected override Size MeasureOverride(Size constraint)
+    {
+        _ghost.Measure(new Size(_width, _height));
+        return new Size(_width, _height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        _ghost.Arrange(new Rect(0, 0, _width, _height));
+        return finalSize;
+    }
+
+    public override GeneralTransform GetDesiredTransform(GeneralTransform transform)
+    {
+        var group = new GeneralTransformGroup();
+        group.Children.Add(transform);
+        group.Children.Add(new TranslateTransform(_cursor.X - _anchor.X,
+                                                 _cursor.Y - _anchor.Y));
+        return group;
+    }
+}

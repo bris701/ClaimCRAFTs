@@ -14,6 +14,7 @@
     </shell:WindowChrome.WindowChrome>
     <Border BorderBrush="#354152" BorderThickness="1" CornerRadius="9"
             Background="{DynamicResource WindowSurfaceBrush}" ClipToBounds="True">
+      <AdornerDecorator>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="34"/>
@@ -76,5 +77,6 @@
                 <Thumb Width="10" Height="10" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" Opacity="0" Tag="BR" DragDelta="ResizeThumb_DragDelta"/>
             </Grid>
         </Grid>
+      </AdornerDecorator>
     </Border>
 </Window>

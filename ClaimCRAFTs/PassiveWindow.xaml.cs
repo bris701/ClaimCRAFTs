@@ -343,7 +343,6 @@ public partial class PassiveWindow : Window
         var grip = DragHandle();
         Grid.SetColumn(grip, 2);
         bar.Children.Add(grip);
-        StartDrag(grip, StationDrag, station);
         var collapse = prefs.CollapsedPassiveCategories.Contains(station);
         var expand = new Button
         {
@@ -368,6 +367,7 @@ public partial class PassiveWindow : Window
             Padding = new Thickness(6, 4, 6, 5), AllowDrop = true
         };
         outer.Children.Add(category);
+        StartDrag(grip, StationDrag, station, outer);
         category.Child = new StackPanel();
         var stack = (StackPanel)category.Child;
         stack.Children.Add(bar);
@@ -455,7 +455,7 @@ public partial class PassiveWindow : Window
         var handle = DragHandle();
         DockPanel.SetDock(handle, Dock.Right);
         title.Children.Add(handle);
-        StartDrag(handle, PlayerDrag, id);
+        StartDrag(handle, PlayerDrag, id, card);
         title.Children.Add(new TextBlock
         {
             Text = name, FontSize = 10.5, FontWeight = FontWeights.SemiBold,
@@ -543,7 +543,8 @@ public partial class PassiveWindow : Window
         Cursor = Cursors.SizeAll, ToolTip = "Drag to rearrange"
     };
 
-    private void StartDrag(TextBlock handle, string type, string value)
+    private void StartDrag(TextBlock handle, string type, string value,
+        FrameworkElement previewElement)
     {
         Point start = default;
         bool pressed = false;
@@ -569,9 +570,27 @@ public partial class PassiveWindow : Window
             if (handle.IsMouseCaptured) handle.ReleaseMouseCapture();
             _lastPreviewTarget = null;
             _dragSessionActive = true;
-            try { DragDrop.DoDragDrop(handle, new DataObject(type, value), DragDropEffects.Move); }
+            void UpdateGhost(object? source, GiveFeedbackEventArgs feedback)
+            {
+                MoveDragGhostToCursor();
+                feedback.UseDefaultCursors = true;
+                feedback.Handled = true;
+            }
+            void ContinueGhost(object? source, QueryContinueDragEventArgs _) =>
+                MoveDragGhostToCursor();
+
+            try
+            {
+                BeginDragGhost(previewElement, e.GetPosition(previewElement));
+                handle.GiveFeedback += UpdateGhost;
+                handle.QueryContinueDrag += ContinueGhost;
+                DragDrop.DoDragDrop(handle, new DataObject(type, value), DragDropEffects.Move);
+            }
             finally
             {
+                handle.GiveFeedback -= UpdateGhost;
+                handle.QueryContinueDrag -= ContinueGhost;
+                EndDragGhost();
                 _dragSessionActive = false;
                 FinishDragPreview();
             }
