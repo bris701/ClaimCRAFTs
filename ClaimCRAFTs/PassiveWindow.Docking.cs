@@ -14,6 +14,7 @@ public partial class PassiveWindow
     private bool _initialPlacementDone;
     private bool _movingFromMain;
     private bool _draggingWindow;
+    private bool _dockConfirmed;
 
     private void InitializeMagnet()
     {
@@ -85,32 +86,40 @@ public partial class PassiveWindow
 
         if (!hasSaved)
         {
-            // New installations open beside Main; prefer the right side.
+            // First run: position next to Main, but do not establish docking
+            // until the user actually drags and releases beside an edge.
             var virtualLeft = SystemParameters.VirtualScreenLeft;
             var virtualRight = virtualLeft + SystemParameters.VirtualScreenWidth;
-            if (main.Right + passive.Width <= virtualRight) _dockSide = DockSide.Right;
-            else if (main.Left - passive.Width >= virtualLeft) _dockSide = DockSide.Left;
-            else _dockSide = DockSide.Bottom;
-            FollowMainIfDocked();
+            if (main.Right + passive.Width <= virtualRight)
+            {
+                Left = main.Right; Top = main.Top;
+            }
+            else if (main.Left - passive.Width >= virtualLeft)
+            {
+                Left = main.Left - passive.Width; Top = main.Top;
+            }
+            else
+            {
+                Left = main.Left; Top = main.Bottom;
+            }
         }
-        else if (_settings.PassiveDockSide is string saved &&
-                 Enum.TryParse<DockSide>(saved, out var dock))
+        else if (_settings.PassiveDockConfirmed &&
+                 _settings.PassiveDockSide is string saved &&
+                 Enum.TryParse<DockSide>(saved, out var dock) && dock != DockSide.None)
         {
             _dockSide = dock;
+            _dockConfirmed = true;
             FollowMainIfDocked();
         }
-        else
-        {
-            // Old settings had only a rectangle. Infer adjacency once.
-            _dockSide = NearestDockSide(main, passive, 24);
-        }
+        // Old settings may contain an automatically inferred side. They remain
+        // detached unless a confirmed docking relationship was explicitly saved.
         CaptureNormalPlacement();
     }
 
     private void FollowMainIfDocked()
     {
         if (!_initialPlacementDone || _movingFromMain || _draggingWindow ||
-            _dockSide == DockSide.None || WindowState != WindowState.Normal ||
+            !_dockConfirmed || _dockSide == DockSide.None || WindowState != WindowState.Normal ||
             _main.WindowState != WindowState.Normal) return;
         var main = MainNormalBounds();
         var passive = PassiveNormalBounds();
@@ -146,10 +155,12 @@ public partial class PassiveWindow
         if (_main.WindowState != WindowState.Normal)
         {
             _dockSide = DockSide.None;
+            _dockConfirmed = false;
             CaptureNormalPlacement();
             return;
         }
-        _dockSide = NearestDockSide(MainNormalBounds(), PassiveNormalBounds(), 30);
+        _dockSide = NearestDockSide(MainNormalBounds(), PassiveNormalBounds(), 40);
+        _dockConfirmed = _dockSide != DockSide.None;
         FollowMainIfDocked();
         CaptureNormalPlacement();
     }
@@ -157,6 +168,10 @@ public partial class PassiveWindow
     private void DragWindowWithMagnet()
     {
         _draggingWindow = true;
+        // A window dragged away from Main is free immediately; it can only
+        // reattach through a fresh successful snap on release.
+        _dockSide = DockSide.None;
+        _dockConfirmed = false;
         try { DragMove(); }
         finally
         {
