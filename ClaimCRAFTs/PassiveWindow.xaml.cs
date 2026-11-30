@@ -141,7 +141,7 @@ public partial class PassiveWindow : Window
             return;
         }
         var claim = _snapshot.Claim;
-        HeaderLabel.Text = $"ClaimCRAFTs Passives - {claim.Name}";
+        HeaderLabel.Text = "ClaimCRAFTs Passives";
         var settings = _settings.ForClaim(claim.Id);
         var filters = settings.Passive;
         var visible = _snapshot.Passives
@@ -183,12 +183,12 @@ public partial class PassiveWindow : Window
         ClaimViewPreferences preferences)
     {
         var stack = new StackPanel();
-        stack.Children.Add(Label(claim.Name, 13.5, FontWeights.Bold));
+        // The claim is already selected in Main; repeating its name wastes space.
         var counters = new WrapPanel { Margin = new Thickness(0, 3, 0, 2) };
         counters.Children.Add(Count("Ready", visible.Count(c => c.Status == "Complete"), "#1F7046"));
         counters.Children.Add(Count("Processing", visible.Count(c => c.Status == "Processing"), "#293D53"));
         counters.Children.Add(Count("Queued", visible.Count(c => c.Status == "Queued"), "#55452D"));
-        stack.Children.Add(counters);
+        // Counters appear below both filter controls, above the scrolling categories.
 
         var membership = new WrapPanel { Margin = new Thickness(0, 2, 0, 2) };
         foreach (var kind in new[] { OwnerKind.Member, OwnerKind.NoPermissions, OwnerKind.NonMember })
@@ -199,10 +199,12 @@ public partial class PassiveWindow : Window
                 OwnerKind.NoPermissions => preferences.Passive.NoPermissions,
                 _ => preferences.Passive.NonMembers
             };
-            var count = _snapshot!.Passives.Count(c =>
+            // The legend counts unique characters, not their thousands of passive jobs.
+            var count = _snapshot!.Passives.Where(c =>
                 (preferences.Passive.AllPlayers ||
                  preferences.Passive.PlayerIds.Contains(c.OwnerId, StringComparer.Ordinal)) &&
-                ClaimAccess.Classify(claim, c.OwnerId) == kind);
+                ClaimAccess.Classify(claim, c.OwnerId) == kind)
+                .Select(c => c.OwnerId).Distinct(StringComparer.Ordinal).Count();
             var (name, color) = kind switch
             {
                 OwnerKind.Member => ("Members", "#1F7046"),
@@ -215,7 +217,8 @@ public partial class PassiveWindow : Window
                 Foreground = Brushes.White, Background = Solid(color),
                 BorderThickness = new Thickness(0), Padding = new Thickness(5, 2, 5, 2),
                 Margin = new Thickness(0, 0, 4, 3),
-                Opacity = enabled ? 1 : .40, ToolTip = "Click to show or hide this group",
+                Opacity = enabled ? 1 : .40,
+                ToolTip = "Unique characters with passive jobs. Click to show or hide.",
                 Cursor = Cursors.Hand
             };
             button.Click += (_, _) => _main.SetMembershipVisibility(kind, !_main.GetMembershipVisibility(kind, passive: true), passive: true);
@@ -231,15 +234,14 @@ public partial class PassiveWindow : Window
             (member.Id, member.Name))), preferences.Passive,
             () => _main.OnFilterPreferencesChanged());
         controls.Children.Add(picker);
-        var sync = new CheckBox
-        {
-            Content = "Sync membership", Foreground = Brushes.White, FontSize = 10,
-            IsChecked = _settings.SyncMembershipFilters, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(3, 0, 0, 0), ToolTip = "Keep membership filters identical across both windows"
-        };
-        sync.Click += (_, _) => _main.SetMembershipSync(sync.IsChecked == true);
-        controls.Children.Add(sync);
+        controls.Children.Add(new WindowSyncButton(
+            _settings.SyncMembershipFilters, _main.SetMembershipSync));
         stack.Children.Add(controls);
+        stack.Children.Add(new Border
+        {
+            Height = 1, Background = Solid("#354152"), Margin = new Thickness(0, 5, 0, 5)
+        });
+        stack.Children.Add(counters);
         SummaryHost.Content = new Border
         {
             Background = Solid("#202A37"), CornerRadius = new CornerRadius(6),
@@ -351,6 +353,11 @@ public partial class PassiveWindow : Window
             Margin = new Thickness(7, 0, 2, 0), TextTrimming = TextTrimming.CharacterEllipsis
         });
         content.Children.Add(title);
+        // Full-width separator below each player header, including the drag handle.
+        content.Children.Add(new Border
+        {
+            Height = 1, Background = Solid("#526173"), SnapsToDevicePixels = true
+        });
         var lines = new StackPanel { Margin = new Thickness(6, 5, 6, 5) };
         foreach (var row in items)
         {

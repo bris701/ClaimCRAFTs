@@ -100,15 +100,8 @@ public partial class MainWindow
             _settings.ForClaim(_snapshot.Claim.Id).Main,
             () => OnFilterPreferencesChanged());
         container.Children.Add(picker);
-        var sync = new CheckBox
-        {
-            Content = "Sync membership", Foreground = Brushes.White, FontSize = 10,
-            Margin = new Thickness(2, 0, 0, 0), IsChecked = _settings.SyncMembershipFilters,
-            VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = "Synchronize membership categories in both crafting windows"
-        };
-        sync.Click += (_, _) => SetMembershipSync(sync.IsChecked == true);
-        container.Children.Add(sync);
+        container.Children.Add(new WindowSyncButton(
+            _settings.SyncMembershipFilters, SetMembershipSync));
         return container;
     }
 
