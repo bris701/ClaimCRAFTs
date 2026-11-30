@@ -30,10 +30,10 @@ public partial class PassiveWindow
         {
             // Prefer a side-by-side pair without hiding the main window.
             var right = _main.Left + _main.ActualWidth;
-            var left = _main.Left - ActualWidth;
+            var left = _main.Left - (ActualWidth > 0 ? ActualWidth : Width);
             var virtualLeft = SystemParameters.VirtualScreenLeft;
             var virtualRight = virtualLeft + SystemParameters.VirtualScreenWidth;
-            _dockSide = right + ActualWidth <= virtualRight || left < virtualLeft
+            _dockSide = right + (ActualWidth > 0 ? ActualWidth : Width) <= virtualRight || left < virtualLeft
                 ? DockSide.Right : DockSide.Left;
             Top = _main.Top;
             Left = _dockSide == DockSide.Right ? right : left;
@@ -43,7 +43,7 @@ public partial class PassiveWindow
             // A previously docked pair stays docked across launches. A deliberately
             // detached window keeps its own location.
             var right = _main.Left + _main.ActualWidth;
-            var left = _main.Left - ActualWidth;
+            var left = _main.Left - (ActualWidth > 0 ? ActualWidth : Width);
             if (Math.Abs(Top - _main.Top) <= 24)
             {
                 if (Math.Abs(Left - right) <= 24) _dockSide = DockSide.Right;
@@ -64,7 +64,7 @@ public partial class PassiveWindow
             Top = _main.Top;
             Left = _dockSide == DockSide.Right
                 ? _main.Left + _main.ActualWidth
-                : _main.Left - ActualWidth;
+                : _main.Left - (ActualWidth > 0 ? ActualWidth : Width);
         }
         finally { _movingFromMain = false; }
     }
@@ -72,7 +72,7 @@ public partial class PassiveWindow
     private void SnapToMainOnRelease()
     {
         var right = _main.Left + _main.ActualWidth;
-        var left = _main.Left - ActualWidth;
+        var left = _main.Left - (ActualWidth > 0 ? ActualWidth : Width);
         const double magnetDistance = 26;
         if (_main.WindowState != WindowState.Normal ||
             Math.Abs(Top - _main.Top) > 60)

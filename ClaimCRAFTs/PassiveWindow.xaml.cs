@@ -42,7 +42,7 @@ public partial class PassiveWindow : Window
         _settings = settings;
         Topmost = main.Topmost;
         InitializeMagnet();
-        SourceInitialized += (_, _) => RestorePlacement();
+        SourceInitialized += (_, _) => { RestorePlacement(); EnsureInitialPlacement(); };
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible)
