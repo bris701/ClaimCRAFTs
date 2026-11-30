@@ -124,6 +124,13 @@ public partial class MainWindow : Window
         _selectedClaimId = id;
         _selectedClaimName = option.Name;
         _snapshot = null;
+        if (_settings.SyncMembershipFilters)
+        {
+            var views = _settings.ForClaim(id);
+            views.Passive.Members = views.Main.Members;
+            views.Passive.NoPermissions = views.Main.NoPermissions;
+            views.Passive.NonMembers = views.Main.NonMembers;
+        }
         _passiveWindow?.UpdateSnapshot(null);
         _refreshDetailsPending = false;
         _progressBatchTimer.Stop();

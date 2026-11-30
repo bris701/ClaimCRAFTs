@@ -1,0 +1,103 @@
+using System.Text.Json;
+using ClaimCRAFTs.Models;
+using ClaimCRAFTs.Services;
+
+var failures = new List<string>();
+void Check(bool value, string name)
+{
+    if (!value) failures.Add(name);
+}
+
+PassiveCraft Craft(string id, string name, string owner, string status, string building,
+    int recipeId = 7, double? duration = 1800, DateTimeOffset? started = null) =>
+    new(id, building, name, [], owner, owner, recipeId, "Smelt", "Emarium Ingot",
+        8, status, started, duration, null);
+
+var start = DateTimeOffset.Parse("2030-01-01T10:00:00+00:00");
+var jobs = new[]
+{
+    Craft("101", "Rough Smelter", "12", "Processing", "200", started: start),
+    Craft("102", "Regal Smelter", "12", "Processing", "201", started: start),
+    Craft("103", "Regal Smelter", "12", "Processing", "201", started: start.AddSeconds(3)),
+    Craft("104", "Rough Smelter", "12", "Complete", "200", started: start),
+    Craft("105", "Regal Smelter", "12", "Complete", "201", started: start),
+    Craft("106", "Rough Smelter", "12", "Queued", "200"),
+    Craft("107", "Rough Smelter", "13", "Processing", "200", started: start),
+    Craft("108", "Rough Smelter", "12", "Processing", "200", recipeId: 99, started: start)
+};
+var rows = PassivePresentation.Rows(jobs);
+Check(rows.Count == 6, "Passive grouping: 6 rows");
+Check(rows[0].Status == "Complete" && rows[0].Quantity == 2, "Combine complete across buildings");
+Check(rows[1].Status == "Processing" && rows[1].Quantity == 2, "Combine same-time processing across tiers");
+Check(rows[2].Status == "Processing" && rows[2].Quantity == 1, "Separate different processing timestamp");
+Check(rows.Last().Status == "Queued", "Queued last");
+Check(rows.Count(r => r.OwnerId == "13") == 1, "Separate characters");
+Check(rows.Count(r => r.RecipeId == 99) == 1, "Separate different recipe with same output");
+Check(PassivePresentation.Station(jobs[0]) == "Smelters", "Smelters category");
+Check(PassivePresentation.Station(Craft("9", "Regal Kiln", "12", "Queued", "3")) == "Kilns", "Kilns category");
+Check(PassivePresentation.Station(Craft("9", "Peach Tree", "12", "Queued", "3")) == "Peach Trees", "Peach Trees category");
+Check(PassivePresentation.Station(Craft("9", "Mystery Station", "12", "Queued", "3")) == PassivePresentation.Other, "Unknown fallback");
+
+var settings = new ClaimViewPreferences();
+var ordered = PassivePresentation.StationOrder(settings);
+Check(ordered.SequenceEqual(PassivePresentation.DefaultStations.Concat([PassivePresentation.Other])),
+    "Default station order");
+PassivePresentation.MoveBefore(settings.StationOrder, "Hutches", "Smelters", PassivePresentation.DefaultStations);
+Check(PassivePresentation.StationOrder(settings)[0] == "Hutches", "Custom station reordering");
+PassivePresentation.MoveBefore(settings.PlayerOrder, "13", "12", ["12", "13"]);
+Check(settings.PlayerOrder.SequenceEqual(["13", "12"]), "Shared player reordering");
+
+var owner = new ClaimMember("44", "Member A", true);
+var claim = new ClaimDetails("55", "Test", "1",
+    new Dictionary<string, ClaimMember> { ["44"] = owner, ["45"] = new ClaimMember("45", "Member B", false) });
+Check(ClaimAccess.Classify(claim, "1") == OwnerKind.Member, "Claim owner classification");
+Check(ClaimAccess.Classify(claim, "44") == OwnerKind.Member, "Storage member classification");
+Check(ClaimAccess.Classify(claim, "45") == OwnerKind.NoPermissions, "No-perms classification");
+Check(ClaimAccess.Classify(claim, "999") == OwnerKind.NonMember, "Visitor classification");
+var filter = new ViewFilters();
+Check(filter.Includes("44", OwnerKind.Member), "Default show all");
+filter.NonMembers = false;
+Check(!filter.Includes("999", OwnerKind.NonMember), "Hide visitor");
+filter.AllPlayers = false; filter.PlayerIds.Add("44");
+Check(filter.Includes("44", OwnerKind.Member) && !filter.Includes("1", OwnerKind.Member), "Multi-character selection");
+filter.PlayerIds.Add("1");
+Check(filter.Includes("1", OwnerKind.Member), "Select multiple characters");
+var user = new UserSettings();
+user.ForClaim("55").Main.AllPlayers = false;
+Check(user.ForClaim("66").Main.AllPlayers && user.ForClaim("55").Passive.AllPlayers,
+    "Independent per-claim and per-window filters");
+
+const string json = """
+[
+  {"id":"9007199254740993","kind":"Passive","status":"Processing","building_id":"101",
+   "building_name":"Regal Smelter","owner_id":"9007199254740995",
+   "owner_name":"Bris","recipe_id":300,"recipe_name":"Smelt ingot",
+   "outputs":[{"name":"Emarium Ingot","tier":8}],
+   "timestamp":"2030-01-01T10:00:00Z","duration_seconds":3600,"slot":5},
+  {"id":"10","kind":"Passive","status":"Queued","building_id":"101",
+   "building_name":"Regal Smelter","owner_id":"9007199254740995",
+   "recipe_id":300,"outputs":[],"timestamp":"2030-01-01T09:00:00Z"},
+  {"id":"11","kind":"Passive","status":"Complete","building_id":"101",
+   "building_name":"Regal Smelter","owner_id":"9007199254740995","recipe_id":300,
+   "outputs":[],"timestamp":"2030-01-01T07:00:00Z"},
+  {"id":"12","kind":"Active","status":"Active","building_id":"101","owner_id":"1","public":true}
+]
+""";
+using var doc = JsonDocument.Parse(json);
+var passives = ApiClient.ParsePassives(doc.RootElement);
+Check(passives.Count == 3, "Passive parser excludes active jobs");
+Check(passives[0].Id == "9007199254740993" &&
+    passives[0].OwnerId == "9007199254740995", "Preserve 64-bit IDs");
+Check(passives[0].FinishesAt == start.AddHours(1), "Finish time from timestamp and duration");
+Check(passives[0].Slot == 5 && passives[0].OutputTier == 8, "Parse slot and tier");
+Check(passives[1].FinishesAt is null, "Queued has no calculated start or finish");
+Check(passives[2].FinishesAt is null, "Complete doesn't get a future countdown");
+Check(ApiClient.ParseCrafts(doc.RootElement).Count == 1, "Active parser unchanged");
+
+if (failures.Count == 0)
+{
+    Console.WriteLine("All passive crafting and preference checks passed.");
+    return 0;
+}
+Console.Error.WriteLine("Failed checks:\n" + string.Join("\n", failures));
+return 1;

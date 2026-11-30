@@ -16,3 +16,6 @@ jobs:
         run: dotnet restore ClaimCRAFTs/ClaimCRAFTs.csproj
       - name: Compile WPF application
         run: dotnet build ClaimCRAFTs/ClaimCRAFTs.csproj --configuration Release --no-restore
+
+      - name: Run passive data and settings checks
+        run: dotnet run --project ClaimCRAFTs.Tests/ClaimCRAFTs.Tests.csproj --configuration Release
