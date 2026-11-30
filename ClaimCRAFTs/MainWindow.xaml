@@ -139,23 +139,11 @@
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <StackPanel Grid.Row="0" Margin="3,1,0,8">
             <TextBlock Text="ClaimCRAFTs settings" Foreground="#F2F5F9" FontSize="16" FontWeight="Bold"/>
-            <TextBlock Text="Choose any BitCraft claim, then customize the overlay." Foreground="#9BA8B8" FontSize="10"/>
+            <TextBlock Text="Customize the overlay. Choose claims from the main window." Foreground="#9BA8B8" FontSize="10"/>
           </StackPanel>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <ScrollViewer.Resources><Style TargetType="{x:Type ScrollBar}" BasedOn="{StaticResource DarkScrollBar}"/></ScrollViewer.Resources>
             <StackPanel Margin="3,0,8,0">
-              <TextBlock Text="SELECT A CLAIM" Foreground="#9BA8B8" FontWeight="Bold" FontSize="10" Margin="0,0,0,4" />
-              <Grid Margin="0,0,0,6">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBox x:Name="ClaimSearchInput" Style="{StaticResource DarkTextBox}" Height="33" Padding="8,6"
-                         ToolTip="Search by claim name" KeyDown="ClaimSearchInput_KeyDown"/>
-                <Button x:Name="SearchButton" Grid.Column="1" Content="Search" Margin="5,0,0,0" Padding="10,5"
-                        Style="{StaticResource PrimaryButton}" Click="SearchButton_Click"/>
-              </Grid>
-              <TextBlock x:Name="SearchStatus" Text="Type a claim name and select Search."
-                         Foreground="#9BA8B8" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,4"/>
-              <StackPanel x:Name="SearchResults" Margin="0,0,0,12" />
-
               <TextBlock Text="BACKGROUND OPACITY" Foreground="#9BA8B8" FontWeight="Bold" FontSize="10" Margin="0,0,0,2"/>
               <DockPanel Margin="0,0,0,8">
                 <TextBlock x:Name="BackgroundOpacityValue" DockPanel.Dock="Right" Foreground="#DCE4EF" FontSize="10" Width="40" TextAlignment="Right"/>
