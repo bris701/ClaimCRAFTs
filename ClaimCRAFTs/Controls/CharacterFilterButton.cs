@@ -17,7 +17,7 @@ public sealed class CharacterFilterButton : Button
     private static readonly Brush PanelBrush = Solid("#171E28");
     private static readonly Brush RowBrush = Solid("#202A37");
     private static readonly Brush HoverBrush = Solid("#303B4A");
-    private static readonly Brush BorderBrush = Solid("#384557");
+    private static readonly Brush PopupBorderBrush = Solid("#384557");
     private static readonly Brush ForegroundBrush = Solid("#E4EAF2");
     private static readonly Brush MutedBrush = Solid("#9BA8B8");
     private static readonly Brush SelectedBrush = Solid("#56D49B");
@@ -86,7 +86,7 @@ public sealed class CharacterFilterButton : Button
             Background = Solid("#0D1118"),
             Foreground = ForegroundBrush,
             CaretBrush = ForegroundBrush,
-            BorderBrush = BorderBrush,
+            BorderBrush = PopupBorderBrush,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(7, 4, 7, 4),
             Margin = new Thickness(7, 7, 7, 4),
@@ -106,7 +106,7 @@ public sealed class CharacterFilterButton : Button
         panel.Children.Add(all);
         var line = new Border
         {
-            Height = 1, Background = BorderBrush,
+            Height = 1, Background = PopupBorderBrush,
             Margin = new Thickness(7, 1, 7, 3)
         };
         panel.Children.Add(line);
@@ -200,7 +200,7 @@ public sealed class CharacterFilterButton : Button
 
         var content = new Border
         {
-            Background = PanelBrush, BorderBrush = BorderBrush,
+            Background = PanelBrush, BorderBrush = PopupBorderBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(7),
             MinWidth = 275, MaxWidth = 340,
