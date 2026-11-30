@@ -42,6 +42,8 @@ public sealed record PassiveCraft(
     string OwnerId, string OwnerName, int RecipeId, string RecipeName, string? OutputName,
     int? OutputTier, string Status, DateTimeOffset? Timestamp, double? DurationSeconds, long? Slot)
 {
+    public IReadOnlyList<string> OutputNames { get; init; } = [];
+
     public DateTimeOffset? FinishesAt =>
         Status.Equals("Processing", StringComparison.OrdinalIgnoreCase) &&
         Timestamp is DateTimeOffset started && DurationSeconds is double seconds &&
@@ -52,7 +54,7 @@ public sealed record PassiveCraft(
     {
         get
         {
-            var name = (OutputName ?? RecipeName).Trim();
+            var name = (OutputNames.Count > 1 ? string.Join(" + ", OutputNames) : OutputName ?? RecipeName).Trim();
             while (name.EndsWith(" Output", StringComparison.OrdinalIgnoreCase))
                 name = name[..^" Output".Length].TrimEnd();
             return name;

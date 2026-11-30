@@ -248,6 +248,12 @@ public sealed class ApiClient : IDisposable
         var outputs = JsonData.Property(row, "outputs");
         var first = outputs.ValueKind == JsonValueKind.Array && outputs.GetArrayLength() > 0
             ? outputs[0] : default;
+        var outputNames = new List<string>();
+        if (outputs.ValueKind == JsonValueKind.Array)
+            foreach (var output in outputs.EnumerateArray())
+                if (JsonData.String(output, "name") is { Length: > 0 } name &&
+                    !outputNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+                    outputNames.Add(name);
         var duration = JsonData.Property(row, "duration_seconds");
         var seconds = duration.ValueKind == JsonValueKind.Number && duration.TryGetDouble(out var value)
             ? value : (double?)null;
@@ -266,7 +272,10 @@ public sealed class ApiClient : IDisposable
             JsonData.String(row, "status") ?? "Unknown",
             JsonData.DateTime(row, "timestamp"),
             seconds,
-            JsonData.Int64(row, "slot"));
+            JsonData.Int64(row, "slot"))
+        {
+            OutputNames = outputNames
+        };
     }
 
     public void Dispose() => _http.Dispose();

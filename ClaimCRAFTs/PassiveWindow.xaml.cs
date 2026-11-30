@@ -110,7 +110,8 @@ public partial class PassiveWindow : Window
                 old.OwnerName != cur.OwnerName || old.BuildingId != cur.BuildingId ||
                 old.BuildingName != cur.BuildingName || old.RecipeId != cur.RecipeId ||
                 old.RecipeName != cur.RecipeName || old.OutputName != cur.OutputName ||
-                old.OutputTier != cur.OutputTier || old.Status != cur.Status ||
+                old.OutputTier != cur.OutputTier || !old.OutputNames.SequenceEqual(cur.OutputNames) ||
+                old.Status != cur.Status ||
                 old.Timestamp != cur.Timestamp || old.DurationSeconds != cur.DurationSeconds ||
                 old.Slot != cur.Slot || !old.FunctionIds.SequenceEqual(cur.FunctionIds))
                 return false;
@@ -131,6 +132,7 @@ public partial class PassiveWindow : Window
 
         if (_snapshot is null)
         {
+            HeaderLabel.Text = "ClaimCRAFTs Passives";
             SummaryHost.Content = Label("Waiting for claim data…", 12);
             return;
         }
