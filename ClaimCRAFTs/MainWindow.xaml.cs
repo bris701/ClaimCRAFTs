@@ -46,6 +46,7 @@ public partial class MainWindow : Window
         "Clean ", "Smash ", "Braid ", "Upgrade "
     ];
     private LiveFeed? _live;
+    private PassiveWindow? _passiveWindow;
     private CancellationTokenSource? _selectionToken;
     private CraftSnapshot? _snapshot;
     private string? _selectedClaimId;
@@ -100,6 +101,7 @@ public partial class MainWindow : Window
     {
         SaveWindowPlacement();
         _closing = true;
+        _passiveWindow?.CloseForShutdown();
         _heartbeat.Stop();
         _progressBatchTimer.Stop();
         _settingsSaveTimer.Stop();
@@ -122,6 +124,7 @@ public partial class MainWindow : Window
         _selectedClaimId = id;
         _selectedClaimName = option.Name;
         _snapshot = null;
+        _passiveWindow?.UpdateSnapshot(null);
         _refreshDetailsPending = false;
         _progressBatchTimer.Stop();
         _pendingProgress.Clear();
@@ -214,6 +217,12 @@ public partial class MainWindow : Window
             else if (message.ClaimId == _selectedClaimId)
                 RequestRefresh();
         }
+        else if (message.Type == "PassiveCraftChanged" && message.ClaimId == _selectedClaimId)
+        {
+            // REST is authoritative; one shared throttled refresh handles newly queued,
+            // processing and completed jobs without an extra WebSocket or polling loop.
+            RequestRefresh();
+        }
         else if (message.Type == "CraftProgressChanged" && message.ClaimId == _selectedClaimId)
         {
             if (message.CraftId is null || message.Progress is null)
@@ -273,7 +282,7 @@ public partial class MainWindow : Window
                 projects[index] = progress;
                 if (_craftLabelRuns.TryGetValue(progress.Id, out var textRun))
                     textRun.Text = CraftLabel(progress); // Update only the affected percentage.
-                else
+                else if (IsActiveVisible(progress))
                     needsRebuild = true;
             }
         }
@@ -328,6 +337,7 @@ public partial class MainWindow : Window
                         if (_closing || version != _selectionVersion) continue;
                         var displayChanged = _snapshot is null || !SameDisplay(_snapshot, snapshot);
                         _snapshot = snapshot;
+                        _passiveWindow?.UpdateSnapshot(snapshot);
                         // Retain only expiry entries belonging to crafts still displayed.
                         var currentIds = snapshot.Projects.Select(craft => craft.Id).ToHashSet(StringComparer.Ordinal);
                         foreach (var expiredId in _handledExpirations.Keys.ToArray())
@@ -480,29 +490,34 @@ public partial class MainWindow : Window
                 : "Loading public crafting data…"));
             return;
         }
-        var projects = _snapshot.Projects;
-        var members = projects.Count(craft => OwnerClass(craft.OwnerId) == OwnerKind.Member);
-        var bees = projects.Count(craft => OwnerClass(craft.OwnerId) == OwnerKind.NoPermissions);
-        var others = projects.Count - members - bees;
+        var filters = _settings.ForClaim(_snapshot.Claim.Id).Main;
+        var projects = _snapshot.Projects.Where(IsActiveVisible).ToArray();
+        // Keep filter counts meaningful even when a membership category is hidden.
+        var candidates = _snapshot.Projects.Where(craft =>
+            filters.AllPlayers || filters.PlayerIds.Contains(craft.OwnerId, StringComparer.Ordinal)).ToArray();
+        var members = candidates.Count(craft => OwnerClass(craft.OwnerId) == OwnerKind.Member);
+        var bees = candidates.Count(craft => OwnerClass(craft.OwnerId) == OwnerKind.NoPermissions);
+        var others = candidates.Length - members - bees;
 
         var header = new StackPanel();
         header.Children.Add(DisplayText(new TextBlock
         {
-            Text = $"{projects.Count} active public craft{(projects.Count == 1 ? "" : "s")}",
+            Text = $"{projects.Length} active public craft{(projects.Length == 1 ? "" : "s")}",
             FontSize = 13.5, FontWeight = FontWeights.Bold
         }));
         var counts = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
-        counts.Children.Add(CountBadge($"Members {members}", OwnerKind.Member));
-        counts.Children.Add(CountBadge($"No-Perms {bees}", OwnerKind.NoPermissions));
-        counts.Children.Add(CountBadge($"Non-members {others}", OwnerKind.NonMember));
+        counts.Children.Add(InteractiveBadge($"Members {members}", OwnerKind.Member));
+        counts.Children.Add(InteractiveBadge($"No-Perms {bees}", OwnerKind.NoPermissions));
+        counts.Children.Add(InteractiveBadge($"Non-members {others}", OwnerKind.NonMember));
         header.Children.Add(counts);
+        header.Children.Add(MainFilterControls());
         // Keep counts above the scrolling profession/skill groups.
         CraftSummaryHost.Content = Card(header, "#202A37", new Thickness(0, 0, 0, 2), new Thickness(7, 4, 7, 2));
         CraftSummaryHost.Visibility = Visibility.Visible;
 
-        if (projects.Count == 0)
+        if (projects.Length == 0)
         {
-            OverviewContent.Children.Add(InfoCard("No active public crafts found."));
+            OverviewContent.Children.Add(InfoCard("No active public crafts match the current filters."));
             return;
         }
         string? section = null;
@@ -768,6 +783,7 @@ public partial class MainWindow : Window
     {
         OverviewView.Visibility = Visibility.Collapsed;
         SettingsView.Visibility = Visibility.Visible;
+        RefreshFavoriteResults();
         ClaimSearchInput.Focus();
     }
 
@@ -820,7 +836,13 @@ public partial class MainWindow : Window
                     SettingsView.Visibility = Visibility.Collapsed;
                     OverviewView.Visibility = Visibility.Visible;
                 };
-                SearchResults.Children.Add(button);
+                var row = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 4) };
+                var star = FavoriteStar(result);
+                DockPanel.SetDock(star, Dock.Right);
+                row.Children.Add(star);
+                button.Margin = new Thickness(0);
+                row.Children.Add(button);
+                SearchResults.Children.Add(row);
             }
         }
         catch (Exception ex) { SearchStatus.Text = $"Claim search failed: {ex.Message}"; }
@@ -844,6 +866,7 @@ public partial class MainWindow : Window
     private void PinButton_Click(object sender, RoutedEventArgs e)
     {
         Topmost = !Topmost;
+        if (_passiveWindow is not null) _passiveWindow.Topmost = Topmost;
         _settings.AlwaysOnTop = Topmost;
         UpdatePinButton();
         SaveSettings();

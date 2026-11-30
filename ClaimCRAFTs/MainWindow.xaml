@@ -47,10 +47,15 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <!-- Full-width selector: left-aligned claim name and right-aligned U+2BC6 glyph. -->
-          <Button Grid.Row="0" Style="{StaticResource ClaimSelectorButton}"
-                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="27"
-                  Margin="0,0,0,6" Padding="10,3" Click="SettingsButton_Click"
-                  ToolTip="Click to search or change claims">
+          <Grid Grid.Row="0" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button x:Name="ClaimSelectorButton" Grid.Column="0" Style="{StaticResource ClaimSelectorButton}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    Height="27" Padding="10,3" Click="ClaimSelectorButton_Click"
+                    ToolTip="Select a favorite claim or search for another">
             <Grid HorizontalAlignment="Stretch" VerticalAlignment="Center">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -64,7 +69,12 @@
                          Foreground="{DynamicResource DisplayTextBrush}" VerticalAlignment="Center"
                          HorizontalAlignment="Right" Margin="9,0,0,0"/>
             </Grid>
-          </Button>
+            </Button>
+            <Button x:Name="PassivesButton" Grid.Column="1" Content="Passives" Height="27"
+                    Padding="9,3" Margin="5,0,0,0" Style="{StaticResource PrimaryButton}"
+                    ToolTip="Open or hide the passive crafting monitor"
+                    Click="PassivesButton_Click" />
+          </Grid>
           <Grid Grid.Row="1" Margin="2,0,2,5">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -139,6 +149,9 @@
               </Grid>
               <TextBlock x:Name="SearchStatus" Text="Type a claim name and select Search."
                          Foreground="#9BA8B8" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,4"/>
+              <TextBlock Text="FAVORITE CLAIMS" Foreground="#9BA8B8" FontWeight="Bold"
+                         FontSize="10" Margin="0,4,0,4"/>
+              <StackPanel x:Name="FavoriteResults" Margin="0,0,0,8"/>
               <StackPanel x:Name="SearchResults" Margin="0,0,0,12" />
 
               <TextBlock Text="BACKGROUND OPACITY" Foreground="#9BA8B8" FontWeight="Bold" FontSize="10" Margin="0,0,0,2"/>
