@@ -4,6 +4,26 @@
 
 ClaimCRAFTs is an independent community project. It is not affiliated with or endorsed by the developers of BitCraft Online.
 
+> **v0.4.0 development preview:** This feature branch adds passive-crafting monitoring,
+> per-claim favorite shortcuts, interactive membership filters and saved character
+> selections. It is not a published release. The latest official download remains
+> v0.3.4 until this branch is tested and approved.
+
+## v0.4.0 preview features
+
+- Separate companion window for passive jobs, with one shared WebSocket and selected claim.
+- Fixed status summaries (ready, processing, queued) and static status symbols.
+- Per-station-category player cards, grouping by recipe, status and completion second.
+- Rearrangeable station categories and globally ordered player cards, saved per claim.
+- Clickable membership badges, optional membership-filter sync across windows.
+- Searchable character multiselection per claim and per window, default Show All.
+- Favorite claims: star any search result and switch between saved claims from the overview.
+- Passives are fetched only while the companion window is visible to minimize overhead.
+- Passive countdowns update locally once per second; queued jobs have no speculative ETA.
+
+**Testing status:** The Windows build and automated data checks run in GitHub Actions.
+Interactive desktop QA and special-station validation are still required before release.
+
 ## Screenshots
 
 | Crafting Overview | Settings |
