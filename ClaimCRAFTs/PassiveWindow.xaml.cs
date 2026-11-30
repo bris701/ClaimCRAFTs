@@ -98,7 +98,7 @@ public partial class PassiveWindow : Window
             a.Passives.Count != b.Passives.Count ||
             a.Claim.Members.Count != b.Claim.Members.Count) return false;
         foreach (var member in a.Claim.Members)
-            if (!b.Claim.Members.TryGetValue(member.Key, out var other) || other != member)
+            if (!b.Claim.Members.TryGetValue(member.Key, out var other) || other != member.Value)
                 return false;
         // The API returns stable ID ordering. Compare values, not record equality:
         // FunctionIds are freshly allocated arrays after every HTTP response.
@@ -219,7 +219,7 @@ public partial class PassiveWindow : Window
         var players = _snapshot!.Passives.Select(c =>
             (c.OwnerId, ClaimAccess.OwnerName(claim, c.OwnerId, c.OwnerName)));
         var picker = new CharacterFilterButton();
-        picker.Configure(players, preferences.Passive, _main.OnFilterPreferencesChanged);
+        picker.Configure(players, preferences.Passive, () => _main.OnFilterPreferencesChanged());
         controls.Children.Add(picker);
         var sync = new CheckBox
         {
