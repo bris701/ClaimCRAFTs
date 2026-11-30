@@ -145,8 +145,6 @@ public partial class MainWindow : Window
         ClaimNameLabel.Text = option.Name;
         UpdatedLabel.Text = "Last Update: --:--";
         OverviewScroll.ScrollToTop();
-        SearchResults.Children.Clear();
-        SearchStatus.Text = $"Selected {option.Name}.";
         ErrorBanner.Visibility = Visibility.Collapsed;
         RenderOverview();
         UpdateConnectionLabel();
@@ -343,12 +341,15 @@ public partial class MainWindow : Window
                     try
                     {
                         var cachedClaim = includeClaimDetails ? null : _snapshot?.Claim;
+                        // Closing or minimizing Passives must not erase its cached snapshot.
+                        // Fetch passive data only while the companion is visible.
                         var snapshot = await _api.FetchSnapshotAsync(id, cachedClaim,
                                 _passiveWindow?.IsVisible == true, token);
                         if (_closing || version != _selectionVersion) continue;
                         var displayChanged = _snapshot is null || !SameDisplay(_snapshot, snapshot);
                         _snapshot = snapshot;
-                        _passiveWindow?.UpdateSnapshot(snapshot);
+                        if (_passiveWindow?.IsVisible == true)
+                            _passiveWindow.UpdateSnapshot(snapshot);
                         // Retain only expiry entries belonging to crafts still displayed.
                         var currentIds = snapshot.Projects.Select(craft => craft.Id).ToHashSet(StringComparer.Ordinal);
                         foreach (var expiredId in _handledExpirations.Keys.ToArray())
@@ -795,7 +796,7 @@ public partial class MainWindow : Window
     {
         OverviewView.Visibility = Visibility.Collapsed;
         SettingsView.Visibility = Visibility.Visible;
-        ClaimSearchInput.Focus();
+        BackgroundOpacitySlider.Focus();
     }
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e) => OpenSettings();
@@ -805,59 +806,6 @@ public partial class MainWindow : Window
         OverviewView.Visibility = Visibility.Visible;
         _settingsSaveTimer.Stop();
         SaveSettings();
-    }
-
-    private async void SearchButton_Click(object sender, RoutedEventArgs e) => await SearchClaimsAsync();
-    private async void ClaimSearchInput_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter) await SearchClaimsAsync();
-    }
-
-    private async Task SearchClaimsAsync()
-    {
-        var query = ClaimSearchInput.Text.Trim();
-        if (query.Length < 2) { SearchStatus.Text = "Enter at least two characters."; return; }
-        SearchButton.IsEnabled = false;
-        SearchResults.Children.Clear();
-        SearchStatus.Text = "Searching claims…";
-        try
-        {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var results = await _api.SearchClaimsAsync(query, cts.Token);
-            if (_closing) return;
-            SearchStatus.Text = results.Count == 0 ? "No matching claims found." : $"{results.Count} result(s). Select a claim:";
-            foreach (var result in results)
-            {
-                var button = new Button
-                {
-                    Content = new TextBlock
-                    {
-                        Text = $"{result.Name}  ·  Region {result.Region}  ·  #{result.Id}",
-                        TextWrapping = TextWrapping.Wrap, FontSize = 10.5
-                    },
-                    Tag = result,
-                    Style = (Style)FindResource("SecondaryButton"),
-                    HorizontalContentAlignment = HorizontalAlignment.Left,
-                    Padding = new Thickness(8, 7, 8, 7),
-                    Margin = new Thickness(0, 0, 0, 4)
-                };
-                button.Click += (_, _) =>
-                {
-                    SelectClaim((ClaimOption)button.Tag);
-                    SettingsView.Visibility = Visibility.Collapsed;
-                    OverviewView.Visibility = Visibility.Visible;
-                };
-                var row = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 4) };
-                var star = FavoriteStar(result);
-                DockPanel.SetDock(star, Dock.Right);
-                row.Children.Add(star);
-                button.Margin = new Thickness(0);
-                row.Children.Add(button);
-                SearchResults.Children.Add(row);
-            }
-        }
-        catch (Exception ex) { SearchStatus.Text = $"Claim search failed: {ex.Message}"; }
-        finally { SearchButton.IsEnabled = true; }
     }
 
     private void AppearanceSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
