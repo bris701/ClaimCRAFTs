@@ -2,10 +2,14 @@ using System.Windows;
 
 namespace ClaimCRAFTs;
 
+/// <summary>
+/// A single, persisted docking relationship with Main. The companion follows
+/// Main only while magnetically attached; drag far enough away to detach.
+/// Magnets are available on all four sides without restricting free placement.
+/// </summary>
 public partial class PassiveWindow
 {
-    private enum DockSide { None, Left, Right }
-
+    private enum DockSide { None, Left, Right, Top, Bottom }
     private DockSide _dockSide;
     private bool _initialPlacementDone;
     private bool _movingFromMain;
@@ -13,80 +17,141 @@ public partial class PassiveWindow
 
     private void InitializeMagnet()
     {
-        Loaded += (_, _) => EnsureInitialPlacement();
         _main.LocationChanged += (_, _) => FollowMainIfDocked();
         _main.SizeChanged += (_, _) => FollowMainIfDocked();
         _main.StateChanged += (_, _) => FollowMainIfDocked();
-        SizeChanged += (_, _) => FollowMainIfDocked();
+        LocationChanged += (_, _) => CaptureNormalPlacement();
+        SizeChanged += (_, _) =>
+        {
+            FollowMainIfDocked();
+            CaptureNormalPlacement();
+        };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Normal)
+            {
+                FollowMainIfDocked();
+                CaptureNormalPlacement();
+            }
+            else SavePlacement();
+        };
+    }
+
+    private static double SpanOverlap(double a, double aw, double b, double bw) =>
+        Math.Max(0, Math.Min(a + aw, b + bw) - Math.Max(a, b));
+
+    private Rect MainNormalBounds() => _main.WindowState == WindowState.Normal
+        ? new Rect(_main.Left, _main.Top,
+            _main.ActualWidth > 0 ? _main.ActualWidth : _main.Width,
+            _main.ActualHeight > 0 ? _main.ActualHeight : _main.Height)
+        : _main.RestoreBounds;
+
+    private Rect PassiveNormalBounds() => new(Left, Top,
+        ActualWidth > 0 ? ActualWidth : Width,
+        ActualHeight > 0 ? ActualHeight : Height);
+
+    private DockSide NearestDockSide(Rect main, Rect passive, double radius)
+    {
+        // Require an overlap on the perpendicular axis to prevent snapping to a
+        // distant edge that merely has the same X or Y coordinate.
+        var verticalOverlap = SpanOverlap(main.Top, main.Height, passive.Top, passive.Height);
+        var horizontalOverlap = SpanOverlap(main.Left, main.Width, passive.Left, passive.Width);
+        var verticalEligible = verticalOverlap >= Math.Min(60, Math.Min(main.Height, passive.Height) / 3);
+        var horizontalEligible = horizontalOverlap >= Math.Min(80, Math.Min(main.Width, passive.Width) / 3);
+        var distance = double.PositiveInfinity;
+        var closest = DockSide.None;
+
+        void Consider(DockSide candidate, double gap, bool eligible)
+        {
+            var diff = Math.Abs(gap);
+            if (!eligible || diff > radius || diff >= distance) return;
+            distance = diff;
+            closest = candidate;
+        }
+        Consider(DockSide.Right, passive.Left - main.Right, verticalEligible);
+        Consider(DockSide.Left, passive.Right - main.Left, verticalEligible);
+        Consider(DockSide.Bottom, passive.Top - main.Bottom, horizontalEligible);
+        Consider(DockSide.Top, passive.Bottom - main.Top, horizontalEligible);
+        return closest;
     }
 
     private void EnsureInitialPlacement()
     {
         if (_initialPlacementDone) return;
         _initialPlacementDone = true;
-        var hasSaved = _settings.PassiveWindowLeft is double &&
-                       _settings.PassiveWindowTop is double;
+        var hasSaved = ValidPassiveRect(_lastNormalBounds);
+        var main = MainNormalBounds();
+        var passive = PassiveNormalBounds();
+
         if (!hasSaved)
         {
-            // Prefer a side-by-side pair without hiding the main window.
-            var right = _main.Left + _main.ActualWidth;
-            var left = _main.Left - (ActualWidth > 0 ? ActualWidth : Width);
+            // New installations open beside Main; prefer the right side.
             var virtualLeft = SystemParameters.VirtualScreenLeft;
             var virtualRight = virtualLeft + SystemParameters.VirtualScreenWidth;
-            _dockSide = right + (ActualWidth > 0 ? ActualWidth : Width) <= virtualRight || left < virtualLeft
-                ? DockSide.Right : DockSide.Left;
-            Top = _main.Top;
-            Left = _dockSide == DockSide.Right ? right : left;
+            if (main.Right + passive.Width <= virtualRight) _dockSide = DockSide.Right;
+            else if (main.Left - passive.Width >= virtualLeft) _dockSide = DockSide.Left;
+            else _dockSide = DockSide.Bottom;
+            FollowMainIfDocked();
+        }
+        else if (_settings.PassiveDockSide is string saved &&
+                 Enum.TryParse<DockSide>(saved, out var dock))
+        {
+            _dockSide = dock;
+            FollowMainIfDocked();
         }
         else
         {
-            // A previously docked pair stays docked across launches. A deliberately
-            // detached window keeps its own location.
-            var right = _main.Left + _main.ActualWidth;
-            var left = _main.Left - (ActualWidth > 0 ? ActualWidth : Width);
-            if (Math.Abs(Top - _main.Top) <= 24)
-            {
-                if (Math.Abs(Left - right) <= 24) _dockSide = DockSide.Right;
-                else if (Math.Abs(Left - left) <= 24) _dockSide = DockSide.Left;
-            }
+            // Old settings had only a rectangle. Infer adjacency once.
+            _dockSide = NearestDockSide(main, passive, 24);
         }
-        FollowMainIfDocked();
+        CaptureNormalPlacement();
     }
 
     private void FollowMainIfDocked()
     {
         if (!_initialPlacementDone || _movingFromMain || _draggingWindow ||
-            _dockSide == DockSide.None || _main.WindowState != WindowState.Normal ||
-            WindowState != WindowState.Normal) return;
+            _dockSide == DockSide.None || WindowState != WindowState.Normal ||
+            _main.WindowState != WindowState.Normal) return;
+        var main = MainNormalBounds();
+        var passive = PassiveNormalBounds();
         _movingFromMain = true;
         try
         {
-            Top = _main.Top;
-            Left = _dockSide == DockSide.Right
-                ? _main.Left + _main.ActualWidth
-                : _main.Left - (ActualWidth > 0 ? ActualWidth : Width);
+            switch (_dockSide)
+            {
+                case DockSide.Left:
+                    Left = main.Left - passive.Width;
+                    Top = main.Top;
+                    break;
+                case DockSide.Right:
+                    Left = main.Right;
+                    Top = main.Top;
+                    break;
+                case DockSide.Top:
+                    Left = main.Left;
+                    Top = main.Top - passive.Height;
+                    break;
+                case DockSide.Bottom:
+                    Left = main.Left;
+                    Top = main.Bottom;
+                    break;
+            }
         }
         finally { _movingFromMain = false; }
+        CaptureNormalPlacement();
     }
 
     private void SnapToMainOnRelease()
     {
-        var right = _main.Left + _main.ActualWidth;
-        var left = _main.Left - (ActualWidth > 0 ? ActualWidth : Width);
-        const double magnetDistance = 26;
-        if (_main.WindowState != WindowState.Normal ||
-            Math.Abs(Top - _main.Top) > 60)
+        if (_main.WindowState != WindowState.Normal)
         {
             _dockSide = DockSide.None;
+            CaptureNormalPlacement();
             return;
         }
-        if (Math.Abs(Left - right) <= magnetDistance)
-            _dockSide = DockSide.Right;
-        else if (Math.Abs(Left - left) <= magnetDistance)
-            _dockSide = DockSide.Left;
-        else
-            _dockSide = DockSide.None;
+        _dockSide = NearestDockSide(MainNormalBounds(), PassiveNormalBounds(), 30);
         FollowMainIfDocked();
+        CaptureNormalPlacement();
     }
 
     private void DragWindowWithMagnet()

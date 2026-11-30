@@ -117,9 +117,9 @@ public partial class MainWindow
                 _passiveWindow.Close(); // Hiding never exits the app.
             return;
         }
-        // When the companion is hidden, the main overlay avoids fetching passive
-        // jobs entirely. Reopening explicitly requests a fresh combined snapshot.
-        _passiveWindow.UpdateSnapshot(null);
+        // Keep the previous passive snapshot on hide/minimize/restore.
+        // Request a fresh snapshot in the background only after reopening from
+        // a real hide. Switching claims still clears stale data separately.
         _passiveWindow.Open();
         RequestRefresh();
     }

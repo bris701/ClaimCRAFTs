@@ -21,6 +21,8 @@ public sealed class UserSettings
     public double? PassiveWindowTop { get; set; }
     public double? PassiveWindowWidth { get; set; }
     public double? PassiveWindowHeight { get; set; }
+    // null means pre-docking settings; None means the user detached the window.
+    public string? PassiveDockSide { get; set; }
     public bool SyncMembershipFilters { get; set; } = true;
     public List<SavedClaim> Favorites { get; set; } = [];
     public Dictionary<string, ClaimViewPreferences> ClaimViews { get; set; } = new(StringComparer.Ordinal);

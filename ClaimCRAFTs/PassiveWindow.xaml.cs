@@ -45,12 +45,24 @@ public partial class PassiveWindow : Window
         SourceInitialized += (_, _) => { RestorePlacement(); EnsureInitialPlacement(); };
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible)
+            if (IsVisible && WindowState == WindowState.Normal)
             {
                 _clock.Start();
-                Render(force: true);
+                if (_needRebuild || _snapshotDirty) Render();
+                else TickTimers();
             }
             else _clock.Stop();
+        };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState != WindowState.Normal)
+                _clock.Stop();
+            else if (IsVisible)
+            {
+                _clock.Start();
+                if (_needRebuild || _snapshotDirty) Render();
+                else TickTimers();
+            }
         };
         Closing += OnClosing;
         _clock.Tick += (_, _) => TickTimers();
@@ -91,7 +103,8 @@ public partial class PassiveWindow : Window
     {
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Render(force: true);
+        if (_needRebuild || _snapshotDirty) Render();
+        else TickTimers();
         Activate();
     }
 
@@ -636,18 +649,57 @@ public partial class PassiveWindow : Window
         }
     }
 
+
+    private Rect _lastNormalBounds = Rect.Empty;
+
+    private static bool ValidPassiveRect(Rect bounds) =>
+        !bounds.IsEmpty && double.IsFinite(bounds.Left) && double.IsFinite(bounds.Top) &&
+        double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height) &&
+        Math.Abs(bounds.Left) < 100_000 && Math.Abs(bounds.Top) < 100_000 &&
+        bounds.Width >= 320 && bounds.Height >= 330 &&
+        bounds.Width <= 16_384 && bounds.Height <= 16_384;
+
+    // Windows may report transient off-screen or collapsed bounds while a
+    // custom-chrome window is minimizing. Only ever record normal geometry.
+    private void CaptureNormalPlacement()
+    {
+        if (!_initialPlacementDone || WindowState != WindowState.Normal || _shutdown) return;
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        var height = ActualHeight > 0 ? ActualHeight : Height;
+        var bounds = new Rect(Left, Top, width, height);
+        if (!ValidPassiveRect(bounds)) return;
+        var desktop = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        if (!bounds.IntersectsWith(desktop)) return;
+        _lastNormalBounds = bounds;
+        PersistNormalBounds();
+    }
+
+    private void PersistNormalBounds()
+    {
+        if (!ValidPassiveRect(_lastNormalBounds)) return;
+        var b = _lastNormalBounds;
+        var side = _dockSide.ToString();
+        if (_settings.PassiveWindowLeft == b.Left &&
+            _settings.PassiveWindowTop == b.Top &&
+            _settings.PassiveWindowWidth == b.Width &&
+            _settings.PassiveWindowHeight == b.Height &&
+            _settings.PassiveDockSide == side) return;
+
+        _settings.PassiveWindowLeft = b.Left;
+        _settings.PassiveWindowTop = b.Top;
+        _settings.PassiveWindowWidth = b.Width;
+        _settings.PassiveWindowHeight = b.Height;
+        _settings.PassiveDockSide = side;
+        _main.OnFilterPreferencesChanged(saveOnly: true);
+    }
+
     private void SavePlacement()
     {
-        var bounds = WindowState == WindowState.Normal
-            ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
-        if (bounds.IsEmpty || !double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y) ||
-            !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) ||
-            bounds.Width < MinWidth || bounds.Height < MinHeight) return;
-        _settings.PassiveWindowLeft = bounds.Left;
-        _settings.PassiveWindowTop = bounds.Top;
-        _settings.PassiveWindowWidth = bounds.Width;
-        _settings.PassiveWindowHeight = bounds.Height;
-        _main.OnFilterPreferencesChanged(saveOnly: true);
+        if (WindowState == WindowState.Normal) CaptureNormalPlacement();
+        // Keep the last known NORMAL rectangle when minimized or hidden.
+        // Never overwrite it with minimized RestoreBounds coordinates.
+        PersistNormalBounds();
     }
 
     private void RestorePlacement()
@@ -656,14 +708,11 @@ public partial class PassiveWindow : Window
             _settings.PassiveWindowTop is not double top ||
             _settings.PassiveWindowWidth is not double width ||
             _settings.PassiveWindowHeight is not double height) return;
+        var stored = new Rect(left, top, width, height);
+        if (!ValidPassiveRect(stored)) return;
         var desktop = SystemParameters.WorkArea;
-        if (!double.IsFinite(left) || !double.IsFinite(top) ||
-            !double.IsFinite(width) || !double.IsFinite(height) ||
-            width < MinWidth || height < MinHeight || width > 16384 || height > 16384)
-            return;
-        if (!HasVisibleTitleBar(new Rect(left, top, width, height)))
+        if (!HasVisibleTitleBar(stored))
         {
-            // Moving or disconnecting a monitor must not strand the companion.
             width = Math.Clamp(width, MinWidth, Math.Max(MinWidth, desktop.Width));
             height = Math.Clamp(height, MinHeight, Math.Max(MinHeight, desktop.Height));
             left = desktop.Left + (desktop.Width - width) / 2;
@@ -671,6 +720,7 @@ public partial class PassiveWindow : Window
         }
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = left; Top = top; Width = width; Height = height;
+        _lastNormalBounds = new Rect(left, top, width, height);
     }
 
     // Check an actual attached monitor, not just the virtual desktop rectangle
