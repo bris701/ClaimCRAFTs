@@ -31,6 +31,7 @@ public partial class PassiveWindow : Window
     private CraftSnapshot? _snapshot;
     private bool _shutdown;
     private bool _needRebuild = true;
+    private bool _snapshotDirty = true;
     private double _lastCardWidth;
 
     public PassiveWindow(MainWindow main, UserSettings settings)
@@ -57,10 +58,26 @@ public partial class PassiveWindow : Window
 
     public void UpdateSnapshot(CraftSnapshot? snapshot)
     {
-        var changed = !SamePassive(_snapshot, snapshot);
+        var previous = _snapshot;
+        var changed = !SamePassive(previous, snapshot);
+        if (!changed) return;
+        // A new claim or membership roster requires rebuilding the fixed controls.
+        // Ordinary status transitions only reconcile changed player cards in place.
+        if (previous is null || snapshot is null ||
+            previous.Claim.Id != snapshot.Claim.Id ||
+            previous.Claim.Name != snapshot.Claim.Name ||
+            previous.Claim.OwnerId != snapshot.Claim.OwnerId ||
+            previous.Claim.Members.Count != snapshot.Claim.Members.Count ||
+            previous.Claim.Members.Any(pair =>
+                !snapshot.Claim.Members.TryGetValue(pair.Key, out var member) ||
+                member != pair.Value) ||
+            !previous.Passives.Select(c => c.OwnerId).Distinct(StringComparer.Ordinal)
+                .ToHashSet(StringComparer.Ordinal)
+                .SetEquals(snapshot.Passives.Select(c => c.OwnerId)))
+            _needRebuild = true;
         _snapshot = snapshot;
-        if (changed) _needRebuild = true;
-        if (IsVisible && (_needRebuild || changed)) Render(force: true);
+        _snapshotDirty = true;
+        if (IsVisible) Render();
     }
 
     public void FiltersChanged()
@@ -125,58 +142,104 @@ public partial class PassiveWindow : Window
 
     private void Render(bool force = false)
     {
-        if (!IsVisible || (!force && !_needRebuild)) return;
+        if (!IsVisible || (!force && !_needRebuild && !_snapshotDirty)) return;
+        var completeRebuild = _needRebuild ||
+            _renderedClaimId != _snapshot?.Claim.Id;
         _needRebuild = false;
+        _snapshotDirty = false;
         var offset = CategoryScroll.VerticalOffset;
-        CategoriesHost.Children.Clear();
-        SummaryHost.Content = null;
-        _timers.Clear();
-        _cards.Clear();
-        _lastCardWidth = 0;
-
+        if (completeRebuild)
+        {
+            _stationViews.Clear();
+            _cards.Clear();
+            _timers.Clear();
+            _lastCardWidth = 0;
+            CategoriesHost.Children.Clear();
+            SummaryHost.Content = null;
+        }
         if (_snapshot is null)
         {
+            _renderedClaimId = null;
             HeaderLabel.Text = "ClaimCRAFTs Passives";
+            CategoriesHost.Children.Clear();
             SummaryHost.Content = Label("Waiting for claim data…", 12);
             return;
         }
+
         var claim = _snapshot.Claim;
+        _renderedClaimId = claim.Id;
         HeaderLabel.Text = "ClaimCRAFTs Passives";
-        var settings = _settings.ForClaim(claim.Id);
-        var filters = settings.Passive;
+        var preferences = _settings.ForClaim(claim.Id);
+        var filters = preferences.Passive;
         var visible = _snapshot.Passives
             .Where(c => filters.Includes(c.OwnerId, ClaimAccess.Classify(claim, c.OwnerId)))
             .ToArray();
-        BuildSummary(claim, visible, settings);
+
+        // The small pinned summary is stable during live updates. Updating its
+        // TextBlocks avoids the empty-frame flash of recreating the whole header.
+        if (completeRebuild) BuildSummary(claim, visible, preferences);
+        else RefreshSummaryCounts(visible);
+
         var rows = PassivePresentation.Rows(visible);
         var allOwners = _snapshot.Passives
-            .Select(c => (Id: c.OwnerId, Name: ClaimAccess.OwnerName(claim, c.OwnerId, c.OwnerName)))
+            .Select(c => (Id: c.OwnerId,
+                Name: ClaimAccess.OwnerName(claim, c.OwnerId, c.OwnerName)))
             .ToArray();
-        var orderedOwners = PassivePresentation.PlayerOrder(settings, allOwners);
-        var stationOrder = PassivePresentation.StationOrder(settings);
+        var orderedOwners = PassivePresentation.PlayerOrder(preferences, allOwners);
+        var byStation = rows.GroupBy(r => r.Station, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+        _timers.Clear();
+        _cards.Clear();
+        var activeStations = new HashSet<string>(StringComparer.Ordinal);
+        var orderedElements = new List<UIElement>();
+
         if (rows.Count == 0)
         {
-            CategoriesHost.Children.Add(new Border
+            // The empty state is the only full-element replacement in a normal
+            // refresh; it occurs when every visible craft has disappeared.
+            _stationViews.Clear();
+            orderedElements.Add(new Border
             {
                 Background = Solid("#1A202B"), CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10),
                 Child = Label("No passive crafts match the current filters.", 11)
             });
         }
-        foreach (var station in stationOrder)
+        else
         {
-            var stationRows = rows.Where(r => r.Station == station).ToArray();
-            if (stationRows.Length == 0) continue;
-            var section = BuildCategory(station, stationRows, orderedOwners, settings);
-            CategoriesHost.Children.Add(section);
+            foreach (var station in PassivePresentation.StationOrder(preferences))
+            {
+                if (!byStation.TryGetValue(station, out var stationRows) ||
+                    stationRows.Length == 0) continue;
+                activeStations.Add(station);
+                if (!_stationViews.TryGetValue(station, out var view))
+                {
+                    view = BuildCategory(station, stationRows, orderedOwners, preferences);
+                    _stationViews.Add(station, view);
+                }
+                else
+                    ReconcileCategory(view, stationRows, orderedOwners, preferences);
+                orderedElements.Add(view.Root);
+            }
         }
-        Dispatcher.BeginInvoke(new Action(() =>
+        foreach (var obsolete in _stationViews.Keys.Where(id => !activeStations.Contains(id)).ToArray())
+            _stationViews.Remove(obsolete);
+
+        // Update only changed children, not the entire visual tree. Most
+        // PassiveCraftChanged events now replace one player card, at most.
+        AlignChildren(CategoriesHost.Children, orderedElements);
+        ResizeCards();
+        if (completeRebuild)
         {
-            if (!IsVisible || _snapshot?.Claim.Id != claim.Id) return;
-            ResizeCards();
-            CategoryScroll.ScrollToVerticalOffset(offset);
-            TickTimers();
-        }), DispatcherPriority.Loaded);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!IsVisible || _snapshot?.Claim.Id != claim.Id) return;
+                CategoryScroll.ScrollToVerticalOffset(offset);
+                ResizeCards();
+                TickTimers();
+            }), DispatcherPriority.Loaded);
+        }
+        else TickTimers();
     }
 
     private void BuildSummary(ClaimDetails claim, IReadOnlyList<PassiveCraft> visible,
@@ -185,9 +248,15 @@ public partial class PassiveWindow : Window
         var stack = new StackPanel();
         // The claim is already selected in Main; repeating its name wastes space.
         var counters = new WrapPanel { Margin = new Thickness(0, 3, 0, 2) };
-        counters.Children.Add(Count("Ready", visible.Count(c => c.Status == "Complete"), "#1F7046"));
-        counters.Children.Add(Count("Processing", visible.Count(c => c.Status == "Processing"), "#293D53"));
-        counters.Children.Add(Count("Queued", visible.Count(c => c.Status == "Queued"), "#55452D"));
+        var ready = Count("Ready", visible.Count(c => c.Status == "Complete"), "#1F7046");
+        var processing = Count("Processing", visible.Count(c => c.Status == "Processing"), "#293D53");
+        var queued = Count("Queued", visible.Count(c => c.Status == "Queued"), "#55452D");
+        _readyCounter = (TextBlock)ready.Child;
+        _processingCounter = (TextBlock)processing.Child;
+        _queuedCounter = (TextBlock)queued.Child;
+        counters.Children.Add(ready);
+        counters.Children.Add(processing);
+        counters.Children.Add(queued);
         // Counters appear below both filter controls, above the scrolling categories.
 
         var membership = new WrapPanel { Margin = new Thickness(0, 2, 0, 2) };
@@ -249,7 +318,7 @@ public partial class PassiveWindow : Window
         };
     }
 
-    private UIElement BuildCategory(string station, IReadOnlyList<PassiveRow> rows,
+    private StationView BuildCategory(string station, IReadOnlyList<PassiveRow> rows,
         IReadOnlyList<string> ownerOrder, ClaimViewPreferences prefs)
     {
         var outer = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
@@ -278,6 +347,7 @@ public partial class PassiveWindow : Window
 
         var panel = new WrapPanel { Orientation = Orientation.Horizontal };
         panel.Visibility = collapse ? Visibility.Collapsed : Visibility.Visible;
+        var view = new StationView(outer, panel, expand, station);
         var byPlayer = rows.GroupBy(r => r.OwnerId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
         foreach (var id in ownerOrder)
@@ -285,7 +355,12 @@ public partial class PassiveWindow : Window
             if (!byPlayer.TryGetValue(id, out var items)) continue;
             var craft = _snapshot!.Passives.First(c => c.OwnerId == id);
             var ownerName = ClaimAccess.OwnerName(_snapshot.Claim, id, craft.OwnerName);
+            var timerStart = _timers.Count;
             var card = BuildPlayerCard(id, ownerName, items, ownerOrder, prefs);
+            var cardTimers = _timers.Skip(timerStart).ToArray();
+            view.Players[id] = new PlayerView(card,
+                PlayerSignature(ownerName, ClaimAccess.Classify(_snapshot.Claim, id), items),
+                cardTimers);
             panel.Children.Add(card);
             _cards.Add(card);
         }
@@ -318,7 +393,7 @@ public partial class PassiveWindow : Window
             e.Effects = e.Data.GetDataPresent(StationDrag) ? DragDropEffects.Move : DragDropEffects.None;
             e.Handled = true;
         };
-        return outer;
+        return view;
     }
 
     private Border BuildPlayerCard(string id, string name, IReadOnlyList<PassiveRow> items,
@@ -472,9 +547,10 @@ public partial class PassiveWindow : Window
         var space = Math.Max(190, CategoryScroll.ViewportWidth - 12);
         var count = Math.Max(1, (int)(space / 225));
         var width = Math.Max(184, Math.Floor(space / count) - 6);
-        if (Math.Abs(width - _lastCardWidth) < .5) return;
         _lastCardWidth = width;
-        foreach (var card in _cards) card.Width = width;
+        foreach (var card in _cards)
+            if (!double.IsFinite(card.Width) || Math.Abs(card.Width - width) > .5)
+                card.Width = width;
     }
 
     private static TextBlock Label(string text, double size, FontWeight? weight = null)
