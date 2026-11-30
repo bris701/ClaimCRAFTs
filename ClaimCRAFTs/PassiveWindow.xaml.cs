@@ -39,6 +39,7 @@ public partial class PassiveWindow : Window
         _main = main;
         _settings = settings;
         Topmost = main.Topmost;
+        InitializeMagnet();
         SourceInitialized += (_, _) => RestorePlacement();
         IsVisibleChanged += (_, _) =>
         {
@@ -605,7 +606,7 @@ public partial class PassiveWindow : Window
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1) DragMove();
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1) DragWindowWithMagnet();
     }
 
     private void HideButton_Click(object sender, RoutedEventArgs e) => Close();
