@@ -3,121 +3,95 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
-using System.Windows.Media.Imaging;
 
 namespace ClaimCRAFTs;
 
 /// <summary>
-/// Drag visuals are ordinary WPF controls drawn in the dedicated DragSurface
-/// Canvas immediately above the scrolling categories. Previous AdornerLayer
-/// previews could silently fail or end up beneath the scroll viewport; this
-/// implementation does not depend on adorners or Windows native drag/drop.
+/// Drag the ACTUAL player/station WPF element on a dedicated, clipped overlay.
+/// Its original layout slot receives a same-sized placeholder. No bitmap copy,
+/// adorner, or operating-system drag/drop is involved.
 /// </summary>
 public partial class PassiveWindow
 {
-    private Border? _dragGhost;
+    private FrameworkElement? _dragGhost;
+    private Panel? _dragParent;
+    private Border? _dragPlaceholder;
     private Point _dragGrabOffset;
+    private double _dragOldWidth;
+    private double _dragOldHeight;
+    private Thickness _dragOldMargin;
+    private Transform? _dragOldTransform;
+    private Effect? _dragOldEffect;
+    private double _dragOldOpacity;
 
-    private void BeginDragGhost(FrameworkElement element, Point grabPosition)
+    private bool BeginDragGhost(FrameworkElement element, Point grabPosition)
     {
         EndDragGhost();
+        var parent = element.Parent as Panel;
+        var index = parent?.Children.IndexOf(element) ?? -1;
         var viewportWidth = DragSurface.ActualWidth;
         var viewportHeight = DragSurface.ActualHeight;
-        if (viewportWidth < 10 || viewportHeight < 10 ||
-            element.ActualWidth < 1 || element.ActualHeight < 1) return;
+        if (parent is null || index < 0 ||
+            viewportWidth < 10 || viewportHeight < 10 ||
+            element.ActualWidth < 1 || element.ActualHeight < 1) return false;
 
-        var scale = PreviewScale(new Size(element.ActualWidth, element.ActualHeight),
+        var width = element.ActualWidth;
+        var height = element.ActualHeight;
+        var scale = PreviewScale(new Size(width, height),
             new Size(viewportWidth, viewportHeight));
-        var width = Math.Max(1, element.ActualWidth * scale);
-        var height = Math.Max(1, element.ActualHeight * scale);
+        _dragParent = parent;
+        _dragOldWidth = element.Width;
+        _dragOldHeight = element.Height;
+        _dragOldMargin = element.Margin;
+        _dragOldTransform = element.RenderTransform;
+        _dragOldEffect = element.Effect;
+        _dragOldOpacity = element.Opacity;
         _dragGrabOffset = new Point(
-            Math.Clamp(grabPosition.X * scale, 0, width - .001),
-            Math.Clamp(grabPosition.Y * scale, 0, height - .001));
+            Math.Clamp(grabPosition.X * scale, 0, Math.Max(0, width * scale - .001)),
+            Math.Clamp(grabPosition.Y * scale, 0, Math.Max(0, height * scale - .001)));
 
-        UIElement content;
-        try
+        // Preserve the original wrap/stack arrangement while the live element
+        // is temporarily reparented to the overlay.
+        _dragPlaceholder = new Border
         {
-            // Capture BEFORE dimming the original. The snapshot is independent
-            // of visual-tree changes and never fades when the source is dimmed.
-            var bitmap = Capture(element, width, height);
-            content = new Image
-            {
-                Source = bitmap, Width = width, Height = height,
-                Stretch = Stretch.Fill, SnapsToDevicePixels = true,
-                IsHitTestVisible = false
-            };
-        }
-        catch (Exception)
-        {
-            // Even if a video driver refuses to render a bitmap, users see a
-            // clearly moving box instead of a barely visible selection outline.
-            content = new Border
-            {
-                Width = width, Height = height,
-                Background = new SolidColorBrush(Color.FromRgb(32, 42, 55)),
-                Child = new TextBlock
-                {
-                    Text = "Moving box", Foreground = Brushes.White,
-                    FontWeight = FontWeights.SemiBold,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    HorizontalAlignment = HorizontalAlignment.Center
-                }
-            };
-        }
-
-        _dragGhost = new Border
-        {
-            Width = width, Height = height,
-            Child = content,
-            BorderBrush = new SolidColorBrush(Color.FromRgb(84, 221, 235)),
-            BorderThickness = new Thickness(1),
+            Width = width, Height = height, Margin = element.Margin,
             CornerRadius = new CornerRadius(5),
-            Background = new SolidColorBrush(Color.FromRgb(26, 32, 43)),
-            Opacity = .94,
-            IsHitTestVisible = false,
-            Effect = new DropShadowEffect
-            {
-                Color = Colors.Black, Opacity = .48,
-                BlurRadius = 12, ShadowDepth = 5, Direction = 270
-            }
+            BorderThickness = new Thickness(1),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(84, 221, 235)),
+            Background = new SolidColorBrush(Color.FromArgb(35, 54, 71, 91)),
+            IsHitTestVisible = false
         };
-        RenderOptions.SetBitmapScalingMode(_dragGhost, BitmapScalingMode.HighQuality);
-        DragSurface.Children.Add(_dragGhost);
-        MoveDragGhostToCursor();
-    }
+        parent.Children.RemoveAt(index);
+        parent.Children.Insert(index, _dragPlaceholder);
 
-    private static BitmapSource Capture(FrameworkElement source,
-        double width, double height)
-    {
-        var dpi = VisualTreeHelper.GetDpi(source);
-        var drawing = new DrawingVisual();
-        using (var context = drawing.RenderOpen())
+        // A live element is always visible with its complete contents. This
+        // also avoids the blank/partially rendered screenshots seen with the
+        // previous AdornerLayer and RenderTargetBitmap methods.
+        element.Width = width;
+        element.Height = height;
+        element.Margin = new Thickness(0);
+        element.RenderTransform = new ScaleTransform(scale, scale);
+        element.RenderTransformOrigin = new Point(0, 0);
+        element.Opacity = .97;
+        element.Effect = new DropShadowEffect
         {
-            var brush = new VisualBrush(source)
-            {
-                Stretch = Stretch.Fill,
-                ViewboxUnits = BrushMappingMode.Absolute,
-                Viewbox = new Rect(0, 0, source.ActualWidth, source.ActualHeight),
-                ViewportUnits = BrushMappingMode.Absolute,
-                Viewport = new Rect(0, 0, width, height)
-            };
-            context.DrawRectangle(brush, null, new Rect(0, 0, width, height));
-        }
-        var bitmap = new RenderTargetBitmap(
-            Math.Max(1, (int)Math.Ceiling(width * dpi.DpiScaleX)),
-            Math.Max(1, (int)Math.Ceiling(height * dpi.DpiScaleY)),
-            96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
-        bitmap.Render(drawing);
-        bitmap.Freeze();
-        return bitmap;
+            Color = Colors.Black, Opacity = .52,
+            BlurRadius = 13, ShadowDepth = 5, Direction = 270
+        };
+        _dragGhost = element;
+        DragSurface.Children.Add(element);
+        MoveDragGhostToCursor();
+        return true;
     }
 
     private void MoveDragGhostToCursor()
     {
         if (_dragGhost is null) return;
+        var scale = _dragGhost.RenderTransform is ScaleTransform transform
+            ? transform.ScaleX : 1;
         var point = Mouse.GetPosition(DragSurface);
         var origin = ConfinePreview(point, _dragGrabOffset,
-            new Size(_dragGhost.Width, _dragGhost.Height),
+            new Size(_dragGhost.Width * scale, _dragGhost.Height * scale),
             new Size(DragSurface.ActualWidth, DragSurface.ActualHeight));
         Canvas.SetLeft(_dragGhost, origin.X);
         Canvas.SetTop(_dragGhost, origin.Y);
@@ -125,12 +99,29 @@ public partial class PassiveWindow
 
     private void EndDragGhost()
     {
-        if (_dragGhost is not null)
+        if (_dragGhost is not { } element) return;
+        DragSurface.Children.Remove(element);
+        element.Width = _dragOldWidth;
+        element.Height = _dragOldHeight;
+        element.Margin = _dragOldMargin;
+        element.RenderTransform = _dragOldTransform ?? Transform.Identity;
+        element.Opacity = _dragOldOpacity;
+        element.Effect = _dragOldEffect;
+
+        if (_dragParent is not null)
         {
-            DragSurface.Children.Remove(_dragGhost);
-            _dragGhost.Effect = null;
+            var slot = _dragPlaceholder is null ? -1
+                : _dragParent.Children.IndexOf(_dragPlaceholder);
+            if (slot >= 0)
+            {
+                _dragParent.Children.RemoveAt(slot);
+                _dragParent.Children.Insert(slot, element);
+            }
+            else _dragParent.Children.Add(element);
         }
         _dragGhost = null;
+        _dragParent = null;
+        _dragPlaceholder = null;
     }
 
     internal static double PreviewScale(Size source, Size viewport)
