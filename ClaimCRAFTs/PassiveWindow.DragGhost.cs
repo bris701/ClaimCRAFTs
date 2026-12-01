@@ -1,116 +1,93 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 
 namespace ClaimCRAFTs;
 
 /// <summary>
-/// A single bitmap captured at drag start. The lightweight overlay follows the
-/// pointer, while the actual cards/categories are reordered using existing WPF
-/// controls. No per-frame bitmap rendering or additional windows are required.
+/// Drag visuals are ordinary WPF controls drawn in the dedicated DragSurface
+/// Canvas immediately above the scrolling categories. Previous AdornerLayer
+/// previews could silently fail or end up beneath the scroll viewport; this
+/// implementation does not depend on adorners or Windows native drag/drop.
 /// </summary>
 public partial class PassiveWindow
 {
-    private DragGhostAdorner? _dragGhost;
-    private AdornerLayer? _dragLayer;
+    private Border? _dragGhost;
+    private Point _dragGrabOffset;
 
     private void BeginDragGhost(FrameworkElement element, Point grabPosition)
     {
         EndDragGhost();
-        var layer = AdornerLayer.GetAdornerLayer(CategoryScroll);
-        if (layer is null || element.ActualWidth < 1 || element.ActualHeight < 1)
-            return;
+        var viewportWidth = DragSurface.ActualWidth;
+        var viewportHeight = DragSurface.ActualHeight;
+        if (viewportWidth < 10 || viewportHeight < 10 ||
+            element.ActualWidth < 1 || element.ActualHeight < 1) return;
+
+        var scale = PreviewScale(new Size(element.ActualWidth, element.ActualHeight),
+            new Size(viewportWidth, viewportHeight));
+        var width = Math.Max(1, element.ActualWidth * scale);
+        var height = Math.Max(1, element.ActualHeight * scale);
+        _dragGrabOffset = new Point(
+            Math.Clamp(grabPosition.X * scale, 0, width - .001),
+            Math.Clamp(grabPosition.Y * scale, 0, height - .001));
+
+        UIElement content;
         try
         {
-            _dragGhost = new DragGhostAdorner(CategoryScroll, element, grabPosition);
-            _dragLayer = layer;
-            layer.Add(_dragGhost);
-            MoveDragGhostToCursor();
+            // Capture BEFORE dimming the original. The snapshot is independent
+            // of visual-tree changes and never fades when the source is dimmed.
+            var bitmap = Capture(element, width, height);
+            content = new Image
+            {
+                Source = bitmap, Width = width, Height = height,
+                Stretch = Stretch.Fill, SnapsToDevicePixels = true,
+                IsHitTestVisible = false
+            };
         }
         catch (Exception)
         {
-            // The visual preview is optional; the real drop/reorder still works
-            // if a display driver cannot capture the snapshot.
-            EndDragGhost();
+            // Even if a video driver refuses to render a bitmap, users see a
+            // clearly moving box instead of a barely visible selection outline.
+            content = new Border
+            {
+                Width = width, Height = height,
+                Background = new SolidColorBrush(Color.FromRgb(32, 42, 55)),
+                Child = new TextBlock
+                {
+                    Text = "Moving box", Foreground = Brushes.White,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                }
+            };
         }
-    }
 
-    private void DragGhostRendering(object? sender, EventArgs e) => MoveDragGhostToCursor();
-
-    private void MoveDragGhostToCursor()
-    {
-        if (_dragGhost is null || _dragLayer is null || !GetCursorPos(out var cursor))
-            return;
-        var local = CategoryScroll.PointFromScreen(new Point(cursor.X, cursor.Y));
-        _dragGhost.SetPosition(local);
-        _dragLayer.Update(CategoryScroll);
-    }
-
-    private void EndDragGhost()
-    {
-        if (_dragGhost is not null) _dragLayer?.Remove(_dragGhost);
-        _dragGhost = null;
-        _dragLayer = null;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CursorPoint { public int X, Y; }
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetCursorPos(out CursorPoint point);
-}
-
-/// <summary>
-/// Scales entire station/player boxes to fit the scroll viewport so the
-/// whole box is visible while preventing enormous bitmap allocations.
-/// </summary>
-internal sealed class DragGhostAdorner : Adorner
-{
-    private readonly VisualCollection _children;
-    private readonly Border _ghost;
-    private readonly Point _anchor;
-    private Point _cursor;
-    private readonly double _width;
-    private readonly double _height;
-
-    public DragGhostAdorner(UIElement adorned, FrameworkElement source, Point anchor)
-        : base(adorned)
-    {
-        IsHitTestVisible = false;
-        // Always capture the ENTIRE station/player box, not just its top-left
-        // 350x170 fragment. Scale oversized stations down as a whole so drag
-        // bitmaps remain bounded even when a station has hundreds of crafts.
-        var sourceWidth = Math.Max(1, source.ActualWidth);
-        var sourceHeight = Math.Max(1, source.ActualHeight);
-        var viewportWidth = Math.Max(1, adorned.RenderSize.Width - 10);
-        var viewportHeight = Math.Max(1, adorned.RenderSize.Height - 10);
-        var scale = Math.Min(1, Math.Min(viewportWidth / sourceWidth, viewportHeight / sourceHeight));
-        _width = Math.Max(1, sourceWidth * scale);
-        _height = Math.Max(1, sourceHeight * scale);
-        _anchor = new Point(Math.Clamp(anchor.X * scale, 0, _width - 1),
-                            Math.Clamp(anchor.Y * scale, 0, _height - 1));
-        var bitmap = Capture(source, sourceWidth, sourceHeight, _width, _height);
-        _ghost = new Border
+        _dragGhost = new Border
         {
-            Child = new Image { Source = bitmap, Width = _width, Height = _height,
-                                Stretch = Stretch.Fill },
-            Width = _width, Height = _height,
-            BorderBrush = new SolidColorBrush(Color.FromRgb(135, 148, 255)),
+            Width = width, Height = height,
+            Child = content,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(84, 221, 235)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(5),
             Background = new SolidColorBrush(Color.FromRgb(26, 32, 43)),
-            Opacity = .90,
-            IsHitTestVisible = false
+            Opacity = .94,
+            IsHitTestVisible = false,
+            Effect = new DropShadowEffect
+            {
+                Color = Colors.Black, Opacity = .48,
+                BlurRadius = 12, ShadowDepth = 5, Direction = 270
+            }
         };
-        _children = new VisualCollection(this) { _ghost };
+        RenderOptions.SetBitmapScalingMode(_dragGhost, BitmapScalingMode.HighQuality);
+        DragSurface.Children.Add(_dragGhost);
+        MoveDragGhostToCursor();
     }
 
-    private static ImageSource Capture(FrameworkElement source, double sourceWidth,
-        double sourceHeight, double width, double height)
+    private static BitmapSource Capture(FrameworkElement source,
+        double width, double height)
     {
         var dpi = VisualTreeHelper.GetDpi(source);
         var drawing = new DrawingVisual();
@@ -120,7 +97,7 @@ internal sealed class DragGhostAdorner : Adorner
             {
                 Stretch = Stretch.Fill,
                 ViewboxUnits = BrushMappingMode.Absolute,
-                Viewbox = new Rect(0, 0, sourceWidth, sourceHeight),
+                Viewbox = new Rect(0, 0, source.ActualWidth, source.ActualHeight),
                 ViewportUnits = BrushMappingMode.Absolute,
                 Viewport = new Rect(0, 0, width, height)
             };
@@ -135,38 +112,41 @@ internal sealed class DragGhostAdorner : Adorner
         return bitmap;
     }
 
-    public void SetPosition(Point position)
+    private void MoveDragGhostToCursor()
     {
-        // The entire scaled box stays inside the Passives scroll viewport.
-        var maxX = Math.Max(0, AdornedElement.RenderSize.Width - _width);
-        var maxY = Math.Max(0, AdornedElement.RenderSize.Height - _height);
-        _cursor = new Point(
-            Math.Clamp(position.X - _anchor.X, 0, maxX) + _anchor.X,
-            Math.Clamp(position.Y - _anchor.Y, 0, maxY) + _anchor.Y);
-        InvalidateArrange();
+        if (_dragGhost is null) return;
+        var point = Mouse.GetPosition(DragSurface);
+        var origin = ConfinePreview(point, _dragGrabOffset,
+            new Size(_dragGhost.Width, _dragGhost.Height),
+            new Size(DragSurface.ActualWidth, DragSurface.ActualHeight));
+        Canvas.SetLeft(_dragGhost, origin.X);
+        Canvas.SetTop(_dragGhost, origin.Y);
     }
 
-    protected override int VisualChildrenCount => _children.Count;
-    protected override Visual GetVisualChild(int index) => _children[index];
-
-    protected override Size MeasureOverride(Size constraint)
+    private void EndDragGhost()
     {
-        _ghost.Measure(new Size(_width, _height));
-        return new Size(_width, _height);
+        if (_dragGhost is not null)
+        {
+            DragSurface.Children.Remove(_dragGhost);
+            _dragGhost.Effect = null;
+        }
+        _dragGhost = null;
     }
 
-    protected override Size ArrangeOverride(Size finalSize)
+    internal static double PreviewScale(Size source, Size viewport)
     {
-        _ghost.Arrange(new Rect(0, 0, _width, _height));
-        return finalSize;
+        if (source.Width <= 0 || source.Height <= 0 ||
+            viewport.Width <= 0 || viewport.Height <= 0) return 1;
+        return Math.Min(1, Math.Min(
+            Math.Max(1, viewport.Width - 8) / source.Width,
+            Math.Max(1, viewport.Height - 8) / source.Height));
     }
 
-    public override GeneralTransform GetDesiredTransform(GeneralTransform transform)
+    internal static Point ConfinePreview(
+        Point pointer, Point grabOffset, Size box, Size viewport)
     {
-        var group = new GeneralTransformGroup();
-        group.Children.Add(transform);
-        group.Children.Add(new TranslateTransform(_cursor.X - _anchor.X,
-                                                 _cursor.Y - _anchor.Y));
-        return group;
+        return new Point(
+            Math.Clamp(pointer.X - grabOffset.X, 0, Math.Max(0, viewport.Width - box.Width)),
+            Math.Clamp(pointer.Y - grabOffset.Y, 0, Math.Max(0, viewport.Height - box.Height)));
     }
 }
