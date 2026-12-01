@@ -60,9 +60,7 @@ public partial class PassiveWindow
             try { origin = element.TranslatePoint(new Point(), CategoryScroll); }
             catch (InvalidOperationException) { return; }
             var rect = new Rect(origin, new Size(element.ActualWidth, element.ActualHeight));
-            var dx = Math.Max(0, Math.Max(rect.Left - cursor.X, cursor.X - rect.Right));
-            var dy = Math.Max(0, Math.Max(rect.Top - cursor.Y, cursor.Y - rect.Bottom));
-            var distance = Math.Sqrt(dx * dx + dy * dy);
+            var distance = DistanceToBox(rect, cursor);
             if (distance > nearest) return;
             nearest = distance;
             var after = horizontal
@@ -94,6 +92,13 @@ public partial class PassiveWindow
             }
         }
         return best;
+    }
+
+    internal static double DistanceToBox(Rect box, Point cursor)
+    {
+        var dx = Math.Max(0, Math.Max(box.Left - cursor.X, cursor.X - box.Right));
+        var dy = Math.Max(0, Math.Max(box.Top - cursor.Y, cursor.Y - box.Bottom));
+        return Math.Sqrt(dx * dx + dy * dy);
     }
 
     private void CommitPointerDrop(string type, string source)
