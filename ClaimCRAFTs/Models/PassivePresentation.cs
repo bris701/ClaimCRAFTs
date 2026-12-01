@@ -66,12 +66,19 @@ public static class PassivePresentation
     }
 
     public static IReadOnlyList<string> PlayerOrder(
-        ClaimViewPreferences preferences, IEnumerable<(string Id, string Name)> owners)
+        ClaimViewPreferences preferences, IEnumerable<(string Id, string Name)> owners,
+        string? station = null)
     {
         var players = owners.GroupBy(o => o.Id, StringComparer.Ordinal)
             .Select(g => g.First()).ToArray();
         var ids = players.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
-        return (preferences.PlayerOrder ?? []).Where(ids.Contains)
+        var saved = preferences.PlayerOrder ?? [];
+        // Migrate implicitly: any station without an override uses the old
+        // ordering. A station gains its own saved order only on its first move.
+        if (station is not null &&
+            preferences.StationPlayerOrders?.TryGetValue(station, out var local) == true)
+            saved = local;
+        return saved.Where(ids.Contains)
             .Concat(players.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
                            .Select(p => p.Id))
             .Distinct(StringComparer.Ordinal).ToArray();
