@@ -11,6 +11,17 @@ namespace ClaimCRAFTs;
 
 public partial class MainWindow
 {
+    // Keep summary controls alive across individual craft updates. Replacing
+    // the CharacterFilterButton while its Popup HWND is open previously left
+    // the popup orphaned, sometimes on a different monitor.
+    private StackPanel? _mainSummaryHeader;
+    private TextBlock? _mainSummaryCount;
+    private Button? _mainSummaryMembers;
+    private Button? _mainSummaryNoPerms;
+    private Button? _mainSummaryVisitors;
+    private CharacterFilterButton? _mainCharacterPicker;
+    private WindowSyncButton? _mainSyncButton;
+
     internal void OnFilterPreferencesChanged(bool saveOnly = false)
     {
         if (_closing) return;
@@ -93,25 +104,34 @@ public partial class MainWindow
 
     private UIElement MainFilterControls()
     {
+        // Fixed-width character picker and a separate, right-justified sync
+        // row also fit at the main window's minimum supported width.
         var container = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+        container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         container.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         if (_snapshot is null) return container;
-        var picker = new CharacterFilterButton();
-        picker.Configure(
+
+        _mainCharacterPicker = new CharacterFilterButton();
+        _mainCharacterPicker.Configure(
             _snapshot.Projects.Select(c => (c.OwnerId, OwnerName(c)))
                 .Concat(_snapshot.Claim.Members.Values.Select(member => (member.Id, member.Name))),
             _settings.ForClaim(_snapshot.Claim.Id).Main,
             () => OnFilterPreferencesChanged(),
             _settings.ForClaim(_snapshot.Claim.Id).FavoriteCharacterIds);
-        Grid.SetColumn(picker, 0);
-        container.Children.Add(picker);
-        var sync = new WindowSyncButton(_settings.SyncMembershipFilters, SetMembershipSync)
+        Grid.SetRow(_mainCharacterPicker, 0);
+        Grid.SetColumn(_mainCharacterPicker, 0);
+        container.Children.Add(_mainCharacterPicker);
+
+        _mainSyncButton = new WindowSyncButton(
+            _settings.SyncMembershipFilters, SetMembershipSync)
         {
             HorizontalAlignment = HorizontalAlignment.Right
         };
-        Grid.SetColumn(sync, 1);
-        container.Children.Add(sync);
+        Grid.SetRow(_mainSyncButton, 1);
+        Grid.SetColumn(_mainSyncButton, 1);
+        container.Children.Add(_mainSyncButton);
         return container;
     }
 
