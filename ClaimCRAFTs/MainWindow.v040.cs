@@ -129,9 +129,22 @@ public partial class MainWindow
         {
             HorizontalAlignment = HorizontalAlignment.Right
         };
-        Grid.SetRow(_mainSyncButton, 1);
+        Grid.SetRow(_mainSyncButton, 0);
         Grid.SetColumn(_mainSyncButton, 1);
         container.Children.Add(_mainSyncButton);
+
+        void ArrangeSync()
+        {
+            // Keep both controls on one line when there is room, but retain
+            // the full-width fixed picker and push sync to a right-aligned
+            // second line at the main window's minimum width.
+            var needed = _mainCharacterPicker.Width + _mainSyncButton.ActualWidth + 6;
+            var narrow = container.ActualWidth < needed;
+            Grid.SetRow(_mainSyncButton, narrow ? 1 : 0);
+            Grid.SetColumnSpan(_mainCharacterPicker, narrow ? 2 : 1);
+        }
+        container.SizeChanged += (_, _) => ArrangeSync();
+        _mainSyncButton.Loaded += (_, _) => ArrangeSync();
         return container;
     }
 
