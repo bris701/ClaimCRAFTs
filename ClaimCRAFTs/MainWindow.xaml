@@ -54,8 +54,8 @@
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Button x:Name="ClaimSelectorButton" Grid.Column="0" Style="{StaticResource ClaimSelectorButton}"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                    Height="27" Padding="10,3" Click="ClaimSelectorButton_Click"
+                    HorizontalAlignment="Left" HorizontalContentAlignment="Stretch"
+                    Width="238" Height="27" Padding="10,3" Click="ClaimSelectorButton_Click"
                     ToolTip="Search and select a claim">
             <Grid HorizontalAlignment="Stretch" VerticalAlignment="Center">
               <Grid.ColumnDefinitions>
@@ -136,11 +136,17 @@
           </ScrollViewer>
         </Grid>
         <Grid x:Name="SettingsView" Visibility="Collapsed">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <StackPanel Grid.Row="0" Margin="3,1,0,8">
-            <TextBlock Text="ClaimCRAFTs settings" Foreground="#F2F5F9" FontSize="16" FontWeight="Bold"/>
-            <TextBlock Text="Customize the overlay. Choose claims from the main window." Foreground="#9BA8B8" FontSize="10"/>
-          </StackPanel>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Grid Grid.Row="0" Margin="3,1,0,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="ClaimCRAFTs settings" Foreground="#F2F5F9" FontSize="16"
+                       FontWeight="Bold" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="Done" Style="{StaticResource PrimaryButton}"
+                    Padding="13,7" Click="DoneButton_Click" />
+          </Grid>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <ScrollViewer.Resources><Style TargetType="{x:Type ScrollBar}" BasedOn="{StaticResource DarkScrollBar}"/></ScrollViewer.Resources>
             <StackPanel Margin="3,0,8,0">
@@ -187,9 +193,6 @@
               </TextBlock>
             </StackPanel>
           </ScrollViewer>
-          <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,7,0,0">
-            <Button Content="Done" Style="{StaticResource PrimaryButton}" Padding="13,7" Click="DoneButton_Click"/>
-          </StackPanel>
         </Grid>
       </Grid>
       <Grid Grid.RowSpan="2">
