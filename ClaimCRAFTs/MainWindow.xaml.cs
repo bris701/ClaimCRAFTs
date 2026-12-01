@@ -502,6 +502,14 @@ public partial class MainWindow : Window
         _craftLabelRuns.Clear();
         if (_snapshot is null)
         {
+            _mainCharacterPicker?.DismissPicker();
+            _mainSummaryHeader = null;
+            _mainSummaryCount = null;
+            _mainSummaryMembers = null;
+            _mainSummaryNoPerms = null;
+            _mainSummaryVisitors = null;
+            _mainCharacterPicker = null;
+            _mainSyncButton = null;
             CraftSummaryHost.Content = null;
             CraftSummaryHost.Visibility = Visibility.Collapsed;
             OverviewContent.Children.Add(InfoCard(_selectedClaimId is null
@@ -518,20 +526,41 @@ public partial class MainWindow : Window
         var bees = candidates.Count(craft => OwnerClass(craft.OwnerId) == OwnerKind.NoPermissions);
         var others = candidates.Length - members - bees;
 
-        var header = new StackPanel();
-        header.Children.Add(DisplayText(new TextBlock
+        if (_mainSummaryHeader is null)
         {
-            Text = $"{projects.Length} active public craft{(projects.Length == 1 ? "" : "s")}",
-            FontSize = 13.5, FontWeight = FontWeights.Bold
-        }));
-        var counts = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
-        counts.Children.Add(InteractiveBadge($"Members {members}", OwnerKind.Member));
-        counts.Children.Add(InteractiveBadge($"No-Perms {bees}", OwnerKind.NoPermissions));
-        counts.Children.Add(InteractiveBadge($"Visitors {others}", OwnerKind.NonMember));
-        header.Children.Add(counts);
-        header.Children.Add(MainFilterControls());
-        // Keep counts above the scrolling profession/skill groups.
-        CraftSummaryHost.Content = Card(header, "#202A37", new Thickness(0, 0, 0, 2), new Thickness(7, 4, 7, 2));
+            _mainSummaryHeader = new StackPanel();
+            _mainSummaryCount = DisplayText(new TextBlock
+            {
+                FontSize = 13.5, FontWeight = FontWeights.Bold
+            });
+            _mainSummaryHeader.Children.Add(_mainSummaryCount);
+            var counts = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
+            _mainSummaryMembers = InteractiveBadge("", OwnerKind.Member);
+            _mainSummaryNoPerms = InteractiveBadge("", OwnerKind.NoPermissions);
+            _mainSummaryVisitors = InteractiveBadge("", OwnerKind.NonMember);
+            counts.Children.Add(_mainSummaryMembers);
+            counts.Children.Add(_mainSummaryNoPerms);
+            counts.Children.Add(_mainSummaryVisitors);
+            _mainSummaryHeader.Children.Add(counts);
+            _mainSummaryHeader.Children.Add(MainFilterControls());
+            CraftSummaryHost.Content = Card(_mainSummaryHeader, "#202A37",
+                new Thickness(0, 0, 0, 2), new Thickness(7, 4, 7, 2));
+        }
+        // Update the existing visual tree in place: the open character popup
+        // remains attached to its original button across craft state changes.
+        _mainSummaryCount!.Text = $"{projects.Length} active public craft{(projects.Length == 1 ? "" : "s")}";
+        _mainSummaryMembers!.Content = $"Members {members}";
+        _mainSummaryNoPerms!.Content = $"No-Perms {bees}";
+        _mainSummaryVisitors!.Content = $"Visitors {others}";
+        _mainSummaryMembers.Opacity = filters.Members ? 1 : .40;
+        _mainSummaryNoPerms.Opacity = filters.NoPermissions ? 1 : .40;
+        _mainSummaryVisitors.Opacity = filters.NonMembers ? 1 : .40;
+        _mainCharacterPicker?.Configure(
+            _snapshot.Projects.Select(c => (c.OwnerId, OwnerName(c)))
+                .Concat(_snapshot.Claim.Members.Values.Select(member => (member.Id, member.Name))),
+            filters, () => OnFilterPreferencesChanged(),
+            _settings.ForClaim(_snapshot.Claim.Id).FavoriteCharacterIds);
+        _mainSyncButton?.SetLocked(_settings.SyncMembershipFilters);
         CraftSummaryHost.Visibility = Visibility.Visible;
 
         if (projects.Length == 0)
