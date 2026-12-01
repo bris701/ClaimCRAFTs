@@ -34,7 +34,7 @@ public sealed class CharacterFilterButton : Button
     {
         Style = (Style)Application.Current.FindResource("PrimaryButton");
         Height = 27;
-        Width = 238;
+        Width = 235;
         HorizontalAlignment = HorizontalAlignment.Left;
         Padding = new Thickness(10, 3, 10, 3);
         Margin = new Thickness(0, 0, 5, 0);
