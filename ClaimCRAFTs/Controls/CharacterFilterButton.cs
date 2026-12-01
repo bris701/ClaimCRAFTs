@@ -231,13 +231,7 @@ public sealed class CharacterFilterButton : Button
                 };
                 button.Click += (_, _) =>
                 {
-                    if (filters.AllPlayers)
-                    {
-                        filters.AllPlayers = false;
-                        filters.PlayerIds.Clear();
-                    }
-                    if (!filters.PlayerIds.Remove(id)) filters.PlayerIds.Add(id);
-                    if (filters.PlayerIds.Count == 0) filters.AllPlayers = true;
+                    filters.ToggleCharacter(id);
                     _dirty = true;
                     UpdateLabel();
                     RefreshResults();
@@ -253,8 +247,7 @@ public sealed class CharacterFilterButton : Button
         }
         all.Click += (_, _) =>
         {
-            filters.AllPlayers = true;
-            filters.PlayerIds.Clear();
+            filters.ShowAllCharacters();
             _dirty = true;
             UpdateLabel();
             RefreshResults();
