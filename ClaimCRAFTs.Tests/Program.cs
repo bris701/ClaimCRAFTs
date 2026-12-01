@@ -75,6 +75,34 @@ Check(PassivePresentation.PlayerOrder(restoredStations, testOwners, "Kilns")
         .SequenceEqual(["13", "12"]),
     "Independent station player order survives settings serialization");
 
+restoredStations.StationOrder.Add("Hutches");
+restoredStations.CollapsedPassiveCategories.Add("Kilns");
+restoredStations.FavoriteCharacterIds.Add("13");
+restoredStations.Passive.NoPermissions = false;
+restoredStations.ResetPassiveLayout();
+Check(PassivePresentation.StationOrder(restoredStations)
+        .SequenceEqual(PassivePresentation.DefaultStations.Concat([PassivePresentation.Other])) &&
+      restoredStations.PlayerOrder.Count == 0 &&
+      restoredStations.StationPlayerOrders.Count == 0 &&
+      restoredStations.CollapsedPassiveCategories.Count == 0,
+    "Reset layout restores default station and player orders and expands categories");
+Check(restoredStations.FavoriteCharacterIds.SequenceEqual(["13"]) &&
+      !restoredStations.Passive.NoPermissions,
+    "Reset layout preserves character favorites and visibility filters");
+Check(PassivePresentation.PlayerOrder(restoredStations, testOwners, "Kilns")
+        .SequenceEqual(["12", "13"]),
+    "Reset layout restores alphabetical character order");
+
+Check(PassiveWindow.CardColumns(400, 0) == 1 &&
+      PassiveWindow.CardColumns(480, 1) == 2,
+    "Card grid uses appropriate column counts for narrow and wide layouts");
+Check(PassiveWindow.CardColumns(460, 1) == 1 &&
+      PassiveWindow.CardColumns(430, 2) == 2,
+    "Card grid does not oscillate around the one/two-column resize threshold");
+Check(PassiveWindow.CardColumns(420, 2) == 1 &&
+      PassiveWindow.CardColumns(705, 2) == 3,
+    "Card grid eventually follows decisive shrink/growth");
+
 var owner = new ClaimMember("44", "Member A", true);
 var claim = new ClaimDetails("55", "Test", "1",
     new Dictionary<string, ClaimMember> { ["44"] = owner, ["45"] = new ClaimMember("45", "Member B", false) });
