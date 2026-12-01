@@ -51,6 +51,30 @@ Check(settings.PlayerOrder.SequenceEqual(["13", "12"]), "Shared player reorderin
 PassivePresentation.MoveAfter(settings.PlayerOrder, "13", "12", ["13", "12"]);
 Check(settings.PlayerOrder.SequenceEqual(["12", "13"]), "Move after grid target");
 
+// Migrating from Preview 7 keeps existing claim-level order until a station
+// is explicitly rearranged. Subsequent moves only affect their own station.
+var perStation = new ClaimViewPreferences { PlayerOrder = ["13", "12"] };
+var testOwners = new[] { (Id: "12", Name: "Alpha"), (Id: "13", Name: "Beta") };
+Check(PassivePresentation.PlayerOrder(perStation, testOwners, "Smelters")
+        .SequenceEqual(["13", "12"]) &&
+      PassivePresentation.PlayerOrder(perStation, testOwners, "Kilns")
+        .SequenceEqual(["13", "12"]),
+    "Legacy player ordering is preserved as the initial per-station order");
+var kilnOrder = perStation.EditablePlayerOrderFor("Kilns");
+PassivePresentation.MoveBefore(kilnOrder, "12", "13", ["12", "13"]);
+Check(PassivePresentation.PlayerOrder(perStation, testOwners, "Kilns")
+        .SequenceEqual(["12", "13"]) &&
+      PassivePresentation.PlayerOrder(perStation, testOwners, "Smelters")
+        .SequenceEqual(["13", "12"]),
+    "Rearranging players in Kilns does not rearrange Smelters");
+var restoredStations = JsonSerializer.Deserialize<ClaimViewPreferences>(
+    JsonSerializer.Serialize(perStation))!;
+Check(PassivePresentation.PlayerOrder(restoredStations, testOwners, "Kilns")
+        .SequenceEqual(["12", "13"]) &&
+      PassivePresentation.PlayerOrder(restoredStations, testOwners, "Smelters")
+        .SequenceEqual(["13", "12"]),
+    "Independent station player order survives settings serialization");
+
 var owner = new ClaimMember("44", "Member A", true);
 var claim = new ClaimDetails("55", "Test", "1",
     new Dictionary<string, ClaimMember> { ["44"] = owner, ["45"] = new ClaimMember("45", "Member B", false) });
@@ -98,8 +122,8 @@ selection.ToggleCharacter("1");
 Check(selection.AllPlayers && selection.PlayerIds.Count == 0,
     "Unticking the last character automatically restores Show All");
 
-// The preview is a full-box bitmap moving inside a clipped Canvas, not
-// an adorner or an operating-system drag/drop surface.
+// The live dragged WPF element remains within the clipped overlay, without
+// using an adorner or the operating system's drag/drop surface.
 Check(PassiveWindow.PreviewScale(new Size(400, 200), new Size(600, 400)) == 1,
     "Small dragged cards retain their original size");
 Check(Math.Abs(PassiveWindow.PreviewScale(new Size(500, 1000), new Size(360, 500)) -
@@ -125,6 +149,12 @@ Check(Math.Abs(PassiveWindow.DistanceToBox(snapBox, new Point(260, 210)) -
 Check(PassiveWindow.DistanceToBox(snapBox, new Point(500, 300)) >
       PassiveWindow.BoxSnapDistance,
     "Far-away player or station boxes do not attract a drag");
+Check(PassiveWindow.CursorTravel(new Point(120, 80), new Point(127, 86)) <
+      PassiveWindow.ReorderHysteresis,
+    "Small cursor movements cannot flip the accepted drop slot repeatedly");
+Check(PassiveWindow.CursorTravel(new Point(120, 80), new Point(160, 80)) >
+      PassiveWindow.ReorderHysteresis,
+    "Deliberate movement can shift to a different snap slot");
 
 var mainBounds = new Rect(100, 100, 400, 400);
 Check(PassiveWindow.NearestDockSide(mainBounds,
