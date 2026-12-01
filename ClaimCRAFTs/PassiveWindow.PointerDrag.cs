@@ -83,6 +83,8 @@ public partial class PassiveWindow
         try
         {
             var origin = _dragPlaceholder.TranslatePoint(new Point(), CategoryScroll);
+            if (_dragPlaceholder.RenderTransform is TranslateTransform motion)
+                origin = new Point(origin.X - motion.X, origin.Y - motion.Y);
             return new Rect(origin, new Size(
                 _dragPlaceholder.ActualWidth, _dragPlaceholder.ActualHeight))
                 .Contains(cursor);
