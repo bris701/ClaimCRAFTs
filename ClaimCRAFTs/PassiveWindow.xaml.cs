@@ -540,12 +540,15 @@ public partial class PassiveWindow : Window
             product.ToolTip = $"{row.Product} · {row.Quantity:N0} jobs";
             product.Margin = new Thickness(0, 0, 5, 0);
             line.Children.Add(product);
+            // The status column is Auto-sized and sits at the far-right
+            // edge. Never enforce a minimum width on this horizontal panel:
+            // StackPanel lays its children out from the left, so spare width
+            // pushed Complete/timers away from the card's right edge.
             var end = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                MinWidth = 76
+                VerticalAlignment = VerticalAlignment.Center
             };
             if (row.Status != "Complete")
             {
