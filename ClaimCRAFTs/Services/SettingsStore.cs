@@ -53,6 +53,24 @@ public sealed class ViewFilters
     public bool AllPlayers { get; set; } = true;
     public List<string> PlayerIds { get; set; } = [];
 
+    public void ShowAllCharacters()
+    {
+        AllPlayers = true;
+        PlayerIds.Clear();
+    }
+
+    public void ToggleCharacter(string id)
+    {
+        if (AllPlayers)
+        {
+            AllPlayers = false;
+            PlayerIds.Clear();
+        }
+        if (!PlayerIds.Remove(id)) PlayerIds.Add(id);
+        // No selected character must never mean an empty/invisible overview.
+        if (PlayerIds.Count == 0) ShowAllCharacters();
+    }
+
     public bool Includes(string ownerId, ClaimCRAFTs.Models.OwnerKind kind) =>
         (kind switch
         {
