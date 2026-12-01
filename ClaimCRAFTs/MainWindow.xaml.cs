@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using ClaimCRAFTs.Controls;
 using ClaimCRAFTs.Models;
 using ClaimCRAFTs.Services;
 
