@@ -24,6 +24,14 @@ public partial class PassiveWindow : Window
     private readonly MainWindow _main;
     private readonly UserSettings _settings;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
+    // SizeChanged can fire dozens of times during a window resize, before the
+    // ScrollViewer has measured its final viewport. Batch card reflows until
+    // the width settles instead of shifting every card on every mouse pixel.
+    private readonly DispatcherTimer _cardResizeTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(85)
+    };
+    private int _cardColumns;
     private readonly List<(TextBlock Label, DateTimeOffset Finish)> _timers = [];
     private readonly List<Border> _cards = [];
     private readonly Dictionary<string, SolidColorBrush> _surfaces =
@@ -68,7 +76,12 @@ public partial class PassiveWindow : Window
         };
         Closing += OnClosing;
         _clock.Tick += (_, _) => TickTimers();
-        Loaded += (_, _) => ResizeCards();
+        _cardResizeTimer.Tick += (_, _) =>
+        {
+            _cardResizeTimer.Stop();
+            ResizeCards();
+        };
+        Loaded += (_, _) => QueueCardResize();
     }
 
     public void UpdateSnapshot(CraftSnapshot? snapshot)
@@ -188,7 +201,7 @@ public partial class PassiveWindow : Window
         if (_snapshot is null)
         {
             _renderedClaimId = null;
-            HeaderLabel.Text = "ClaimCRAFTs Passives";
+            HeaderLabel.Text = "Passives Overview";
             CategoriesHost.Children.Clear();
             SummaryHost.Content = Label("Waiting for claim data…", 12);
             return;
@@ -196,7 +209,7 @@ public partial class PassiveWindow : Window
 
         var claim = _snapshot.Claim;
         _renderedClaimId = claim.Id;
-        HeaderLabel.Text = "ClaimCRAFTs Passives";
+        HeaderLabel.Text = "Passives Overview";
         var preferences = _settings.ForClaim(claim.Id);
         var filters = preferences.Passive;
         var visible = _snapshot.Passives
@@ -260,14 +273,14 @@ public partial class PassiveWindow : Window
         // Update only changed children, not the entire visual tree. Most
         // PassiveCraftChanged events now replace one player card, at most.
         AlignChildren(CategoriesHost.Children, orderedElements);
-        ResizeCards();
+        QueueCardResize();
         if (completeRebuild)
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (!IsVisible || _snapshot?.Claim.Id != claim.Id) return;
                 CategoryScroll.ScrollToVerticalOffset(offset);
-                ResizeCards();
+                QueueCardResize();
                 TickTimers();
             }), DispatcherPriority.Loaded);
         }
@@ -475,18 +488,30 @@ public partial class PassiveWindow : Window
         };
         var content = new StackPanel();
         card.Child = content;
-        var title = new DockPanel { Background = Solid(color), LastChildFill = true,
-            Margin = new Thickness(0), Height = 27 };
+        // A star-width Grid keeps the drag dots pinned at the right edge,
+        // even while the parent card is being rapidly shrunk.
+        var title = new Grid
+        {
+            Background = Solid(color), Height = 27, ClipToBounds = true
+        };
+        title.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = new GridLength(1, GridUnitType.Star), MinWidth = 0
+        });
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var handle = DragHandle();
-        DockPanel.SetDock(handle, Dock.Right);
+        Grid.SetColumn(handle, 1);
         title.Children.Add(handle);
         StartDrag(handle, PlayerDrag, id, card);
-        title.Children.Add(new TextBlock
+        var ownerLabel = new TextBlock
         {
             Text = name, FontSize = 10.5, FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0,
             Margin = new Thickness(7, 0, 2, 0), TextTrimming = TextTrimming.CharacterEllipsis
-        });
+        };
+        Grid.SetColumn(ownerLabel, 0);
+        title.Children.Add(ownerLabel);
         content.Children.Add(title);
         // Full-width separator below each player header, including the drag handle.
         content.Children.Add(new Border
@@ -496,15 +521,32 @@ public partial class PassiveWindow : Window
         var lines = new StackPanel { Margin = new Thickness(6, 5, 6, 5) };
         foreach (var row in items)
         {
-            var line = new Grid { Margin = new Thickness(0, 2, 0, 3) };
-            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var line = new Grid
+            {
+                Margin = new Thickness(0, 2, 0, 3),
+                ClipToBounds = true
+            };
+            // Text must yield space to the Auto-sized status at all widths;
+            // otherwise long product names can push Complete/timers off-card.
+            line.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star), MinWidth = 0
+            });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var product = Label($"{row.Product} ×{row.Quantity:N0}", 10);
             product.TextTrimming = TextTrimming.CharacterEllipsis;
+            product.TextWrapping = TextWrapping.NoWrap;
+            product.MinWidth = 0;
             product.ToolTip = $"{row.Product} · {row.Quantity:N0} jobs";
             product.Margin = new Thickness(0, 0, 5, 0);
             line.Children.Add(product);
-            var end = new StackPanel { Orientation = Orientation.Horizontal };
+            var end = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                MinWidth = 76
+            };
             if (row.Status != "Complete")
             {
                 var status = row.Status switch
@@ -524,6 +566,7 @@ public partial class PassiveWindow : Window
             else if (row.Status == "Queued") remaining.Foreground = Solid("#F2D65B");
             if (row.FinishesAt is DateTimeOffset finish && row.Status == "Processing")
                 _timers.Add((remaining, finish));
+            remaining.TextAlignment = TextAlignment.Right;
             end.Children.Add(remaining);
             Grid.SetColumn(end, 1);
             line.Children.Add(end);
@@ -672,14 +715,42 @@ public partial class PassiveWindow : Window
             if (label.IsVisible) label.Text = Countdown(finish);
     }
 
-    private void CategoryScroll_SizeChanged(object sender, SizeChangedEventArgs e) => ResizeCards();
+    private void CategoryScroll_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        QueueCardResize();
+
+    private void QueueCardResize()
+    {
+        if (!IsLoaded) return;
+        _cardResizeTimer.Stop();
+        _cardResizeTimer.Start();
+    }
+
+    // Keep a column arrangement stable around its width breakpoint. WPF
+    // scrollbars and subpixel resize changes must not alternate one/two columns.
+    internal static int CardColumns(double availableWidth, int current)
+    {
+        if (!double.IsFinite(availableWidth) || availableWidth <= 0) return 1;
+        var ideal = Math.Max(1, (int)Math.Floor(availableWidth / 225d));
+        if (current <= 0 || ideal == current) return ideal;
+        if (ideal > current && availableWidth < (current + 1) * 225d + 24d)
+            return current;
+        if (ideal < current && availableWidth > current * 225d - 24d)
+            return current;
+        return ideal;
+    }
 
     private void ResizeCards()
     {
-        if (_cards.Count == 0) return;
-        var space = Math.Max(190, CategoryScroll.ViewportWidth - 12);
-        var count = Math.Max(1, (int)(space / 225));
-        var width = Math.Max(184, Math.Floor(space / count) - 6);
+        if (_cards.Count == 0 || _dragSessionActive ||
+            CategoryScroll.ActualWidth <= 0) return;
+
+        // Reserve scrollbar width even when it is hidden for a moment. Using
+        // ViewportWidth during SizeChanged was sometimes one layout pass stale,
+        // leaving labels and handles protruding after a fast horizontal shrink.
+        var space = Math.Max(190, CategoryScroll.ActualWidth -
+            SystemParameters.VerticalScrollBarWidth - 12);
+        _cardColumns = CardColumns(space, _cardColumns);
+        var width = Math.Max(184, Math.Floor(space / _cardColumns) - 6);
         foreach (var card in _cards)
             if (!double.IsFinite(card.Width) || Math.Abs(card.Width - width) > .5)
                 card.Width = width;
@@ -864,6 +935,24 @@ public partial class PassiveWindow : Window
     }
 
     private void HideButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ResetLayoutButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_snapshot is null) return;
+        var preferences = _settings.ForClaim(_snapshot.Claim.Id);
+
+        // Only reset box arrangements (and default expanded categories), not
+        // window placement, magnetic docking, favorites, or character filters.
+        preferences.StationOrder.Clear();
+        preferences.PlayerOrder.Clear();
+        preferences.StationPlayerOrders?.Clear();
+        preferences.CollapsedPassiveCategories.Clear();
+
+        _needRebuild = true;
+        _snapshotDirty = true;
+        Render(force: true);
+        _main.OnFilterPreferencesChanged(saveOnly: true);
+    }
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
         if (sender is not Thumb grip || grip.Tag is not string edge) return;
