@@ -15,33 +15,40 @@ public partial class PassiveWindow
 
     private void PreviewPlayerMove(string source, string target, bool after)
     {
-        if (_snapshot is null || source == target ||
+        if (_snapshot is null || _dragPlayerStation is null || source == target ||
+            !_stationViews.TryGetValue(_dragPlayerStation, out var station) ||
+            !station.Players.ContainsKey(target) ||
             (_lastPreviewTarget == target && _lastPreviewAfter == after)) return;
-        _lastPreviewTarget = target;
-        _lastPreviewAfter = after;
+
         if (_previewPlayers is null)
         {
-            var owners = _snapshot.Passives.Select(c =>
-                (Id: c.OwnerId, Name: ClaimAccess.OwnerName(
+            var stationName = _dragPlayerStation;
+            var owners = _snapshot.Passives
+                .Where(c => PassivePresentation.Station(c) == stationName)
+                .Select(c => (Id: c.OwnerId, Name: ClaimAccess.OwnerName(
                     _snapshot.Claim, c.OwnerId, c.OwnerName)));
             _previewPlayers = PassivePresentation.PlayerOrder(
-                _settings.ForClaim(_snapshot.Claim.Id), owners).ToList();
+                _settings.ForClaim(_snapshot.Claim.Id), owners, stationName).ToList();
         }
-        if (after)
-            PassivePresentation.MoveAfter(_previewPlayers, source, target, _previewPlayers.ToArray());
-        else
-            PassivePresentation.MoveBefore(_previewPlayers, source, target, _previewPlayers.ToArray());
 
-        // Reorder already-built WPF cards, not their data or their UI trees.
-        // Changes appear immediately and propagate to every station category.
-        foreach (var station in _stationViews.Values)
-        {
-            var desired = _previewPlayers
-                .Where(id => station.Players.ContainsKey(id))
-                .Select(id => DragLayoutElement(station.Players[id].Card))
-                .ToArray();
-            ShoveChildrenIntoOrder(station.Panel, desired);
-        }
+        // Skip no-op placements. They previously interrupted ongoing easing,
+        // making neighboring cards appear to bounce as the pointer hovered.
+        var next = _previewPlayers.ToList();
+        if (after)
+            PassivePresentation.MoveAfter(next, source, target, next.ToArray());
+        else
+            PassivePresentation.MoveBefore(next, source, target, next.ToArray());
+        _lastPreviewTarget = target;
+        _lastPreviewAfter = after;
+        if (next.SequenceEqual(_previewPlayers)) return;
+        _previewPlayers = next;
+
+        // Only move the player boxes in the category where this drag started.
+        // Unrelated stations retain their positions throughout the drag.
+        var desired = next.Where(id => station.Players.ContainsKey(id))
+            .Select(id => DragLayoutElement(station.Players[id].Card))
+            .ToArray();
+        ShoveChildrenIntoOrder(station.Panel, desired);
     }
 
     private void PreviewStationMove(string source, string target, bool after)
@@ -114,8 +121,8 @@ public partial class PassiveWindow
 
             var translation = new TranslateTransform(dx, dy);
             element.RenderTransform = translation;
-            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-            var duration = TimeSpan.FromMilliseconds(145);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var duration = TimeSpan.FromMilliseconds(275);
             if (Math.Abs(dx) >= 1)
                 translation.BeginAnimation(TranslateTransform.XProperty,
                     new DoubleAnimation(0, duration) { EasingFunction = ease });
@@ -161,8 +168,19 @@ public partial class PassiveWindow
         _previewStations = null;
         _lastPreviewTarget = null;
         _lastPreviewAfter = false;
+        _lastAcceptedPreviewPoint = null;
         // A canceled drag restores the saved order; a successful drag persists it.
         // Both cases reuse the same card instances via incremental reconciliation.
+        // No animated translation should leak into the normal saved layout.
+        // Each preview only touched one station, but clear any pending easing
+        // before restoring the final order on drop/cancel.
+        foreach (var station in _stationViews.Values)
+            foreach (var child in station.Panel.Children.OfType<FrameworkElement>())
+                if (child.RenderTransform is TranslateTransform)
+                    child.RenderTransform = Transform.Identity;
+        foreach (var child in CategoriesHost.Children.OfType<FrameworkElement>())
+            if (child.RenderTransform is TranslateTransform)
+                child.RenderTransform = Transform.Identity;
         _snapshotDirty = true;
         Render(force: true);
     }
