@@ -52,16 +52,23 @@
                 </Grid.RowDefinitions>
                 <ContentControl x:Name="SummaryHost" Grid.Row="0" Focusable="False"
                                 Margin="0,0,0,5"/>
-                <ScrollViewer Grid.Row="1" x:Name="CategoryScroll"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled"
-                              SizeChanged="CategoryScroll_SizeChanged">
-                    <ScrollViewer.Resources>
-                        <Style TargetType="{x:Type ScrollBar}"
-                               BasedOn="{StaticResource DarkScrollBar}"/>
-                    </ScrollViewer.Resources>
-                    <StackPanel x:Name="CategoriesHost"/>
-                </ScrollViewer>
+                <!-- A true, WPF-rendered overlay replaces the drag adorner.
+                     It is above the scroller and always clipped to the content
+                     viewport. Hit testing passes through to drag handles. -->
+                <Grid Grid.Row="1" ClipToBounds="True">
+                  <ScrollViewer x:Name="CategoryScroll"
+                                VerticalScrollBarVisibility="Auto"
+                                HorizontalScrollBarVisibility="Disabled"
+                                SizeChanged="CategoryScroll_SizeChanged">
+                      <ScrollViewer.Resources>
+                          <Style TargetType="{x:Type ScrollBar}"
+                                 BasedOn="{StaticResource DarkScrollBar}"/>
+                      </ScrollViewer.Resources>
+                      <StackPanel x:Name="CategoriesHost"/>
+                  </ScrollViewer>
+                  <Canvas x:Name="DragSurface" Panel.ZIndex="20" ClipToBounds="True"
+                          IsHitTestVisible="False" />
+                </Grid>
             </Grid>
             <Grid Grid.RowSpan="2">
                 <Thumb Height="5" VerticalAlignment="Top" Cursor="SizeNS" Opacity="0" Tag="Top" DragDelta="ResizeThumb_DragDelta"/>
