@@ -106,6 +106,11 @@ public partial class PassiveWindow
             Point origin;
             try { origin = element.TranslatePoint(new Point(), CategoryScroll); }
             catch (InvalidOperationException) { return; }
+            // Target the element's LAYOUT slot, not its temporary FLIP
+            // translation. Otherwise an animated card becomes a moving target
+            // and can repeatedly reverse the intended position.
+            if (element.RenderTransform is TranslateTransform animation)
+                origin = new Point(origin.X - animation.X, origin.Y - animation.Y);
             var rect = new Rect(origin, new Size(element.ActualWidth, element.ActualHeight));
             var distance = DistanceToBox(rect, cursor);
             if (distance > BoxSnapDistance) return;
