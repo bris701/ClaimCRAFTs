@@ -538,15 +538,13 @@ public partial class PassiveWindow : Window
     private void StartDrag(TextBlock handle, string type, string value,
         FrameworkElement previewElement)
     {
-        // Track the captured pointer directly. OS drag/drop would enter a
-        // nested native drag loop and sometimes move the whole companion HWND.
-        // Keeping mouse capture inside WPF makes the box itself follow the
-        // cursor and allows a deliberate snap on mouse release.
+        // Capture the stable WINDOW instead of the grip. The source element is
+        // temporarily moved into DragSurface, so capturing its handle would
+        // lose mouse capture during reparenting and cancel the visual drag.
         Point start = default;
         Point grabAtPress = default;
         bool pressed = false;
         bool dragging = false;
-        double originalOpacity = 1;
 
         void End(bool commit)
         {
@@ -554,26 +552,22 @@ public partial class PassiveWindow : Window
             var hadDrag = dragging;
             pressed = false;
             dragging = false;
-            if (handle.IsMouseCaptured) handle.ReleaseMouseCapture();
+            PreviewMouseMove -= Move;
+            PreviewMouseLeftButtonUp -= Up;
+            LostMouseCapture -= Lost;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+
             if (!hadDrag) return;
+            // Put the actual control back in its original panel before
+            // updating its order. Refresh then snaps it into the saved slot.
+            EndDragGhost();
             if (commit) CommitPointerDrop(type, value);
             ClearPointerDrop();
-            EndDragGhost();
-            previewElement.Opacity = originalOpacity;
             _dragSessionActive = false;
             FinishDragPreview();
         }
 
-        handle.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            if (_dragSessionActive || e.ChangedButton != MouseButton.Left) return;
-            pressed = handle.CaptureMouse();
-            if (!pressed) return;
-            start = e.GetPosition(this);
-            grabAtPress = e.GetPosition(previewElement);
-            e.Handled = true; // Prevent any parent window caption handling.
-        };
-        handle.MouseMove += (_, e) =>
+        void Move(object? sender, MouseEventArgs e)
         {
             if (!pressed) return;
             if (e.LeftButton != MouseButtonState.Pressed)
@@ -587,17 +581,19 @@ public partial class PassiveWindow : Window
                 if (Math.Abs(cursor.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
                     Math.Abs(cursor.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
                     return;
-                dragging = true;
                 _dragSessionActive = true;
-                originalOpacity = previewElement.Opacity;
-                BeginDragGhost(previewElement, grabAtPress);
-                if (_dragGhost is not null) previewElement.Opacity = .25;
+                if (!BeginDragGhost(previewElement, grabAtPress))
+                {
+                    _dragSessionActive = false;
+                    End(commit: false);
+                    return;
+                }
+                dragging = true;
             }
 
             MoveDragGhostToCursor();
             var position = e.GetPosition(CategoryScroll);
-            // Dragging near the viewport edges scrolls long station lists so a
-            // box can be moved to a slot that was initially off screen.
+            // Scroll long categories automatically near the viewport edges.
             if (position.Y >= 0 && position.Y < 24)
                 CategoryScroll.ScrollToVerticalOffset(Math.Max(0, CategoryScroll.VerticalOffset - 13));
             else if (position.Y <= CategoryScroll.ActualHeight &&
@@ -605,16 +601,32 @@ public partial class PassiveWindow : Window
                 CategoryScroll.ScrollToVerticalOffset(CategoryScroll.VerticalOffset + 13);
             UpdatePointerDrop(type, value, position);
             e.Handled = true;
-        };
-        handle.PreviewMouseLeftButtonUp += (_, e) =>
+        }
+
+        void Up(object? sender, MouseButtonEventArgs e)
         {
-            if (!pressed) return;
+            if (!pressed || e.ChangedButton != MouseButton.Left) return;
             End(commit: true);
             e.Handled = true;
-        };
-        handle.LostMouseCapture += (_, _) =>
+        }
+
+        void Lost(object? sender, MouseEventArgs e)
         {
             if (pressed || dragging) End(commit: false);
+        }
+
+        handle.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (_dragSessionActive || pressed ||
+                e.ChangedButton != MouseButton.Left) return;
+            if (!CaptureMouse()) return;
+            pressed = true;
+            start = e.GetPosition(this);
+            grabAtPress = e.GetPosition(previewElement);
+            PreviewMouseMove += Move;
+            PreviewMouseLeftButtonUp += Up;
+            LostMouseCapture += Lost;
+            e.Handled = true;
         };
     }
 
