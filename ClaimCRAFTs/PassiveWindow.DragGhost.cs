@@ -21,6 +21,7 @@ public partial class PassiveWindow
     private double _dragOldHeight;
     private Thickness _dragOldMargin;
     private Transform? _dragOldTransform;
+    private Point _dragOldTransformOrigin;
     private Effect? _dragOldEffect;
     private double _dragOldOpacity;
 
@@ -44,6 +45,7 @@ public partial class PassiveWindow
         _dragOldHeight = element.Height;
         _dragOldMargin = element.Margin;
         _dragOldTransform = element.RenderTransform;
+        _dragOldTransformOrigin = element.RenderTransformOrigin;
         _dragOldEffect = element.Effect;
         _dragOldOpacity = element.Opacity;
         _dragGrabOffset = new Point(
@@ -79,9 +81,18 @@ public partial class PassiveWindow
             BlurRadius = 13, ShadowDepth = 5, Direction = 270
         };
         _dragGhost = element;
-        DragSurface.Children.Add(element);
-        MoveDragGhostToCursor();
-        return true;
+        try
+        {
+            DragSurface.Children.Add(element);
+            MoveDragGhostToCursor();
+            return true;
+        }
+        catch (Exception)
+        {
+            // Recover the original card if the overlay cannot accept it.
+            EndDragGhost();
+            return false;
+        }
     }
 
     private void MoveDragGhostToCursor()
@@ -105,6 +116,7 @@ public partial class PassiveWindow
         element.Height = _dragOldHeight;
         element.Margin = _dragOldMargin;
         element.RenderTransform = _dragOldTransform ?? Transform.Identity;
+        element.RenderTransformOrigin = _dragOldTransformOrigin;
         element.Opacity = _dragOldOpacity;
         element.Effect = _dragOldEffect;
 
