@@ -98,6 +98,16 @@ selection.ToggleCharacter("1");
 Check(selection.AllPlayers && selection.PlayerIds.Count == 0,
     "Unticking the last character automatically restores Show All");
 
+var snapBox = new Rect(100, 100, 150, 100);
+Check(PassiveWindow.DistanceToBox(snapBox, new Point(125, 125)) == 0,
+    "Dragging inside an available box is a valid drop target");
+Check(Math.Abs(PassiveWindow.DistanceToBox(snapBox, new Point(260, 210)) -
+               Math.Sqrt(200)) < 0.001,
+    "Box drag snapping uses distance to the nearest actual edge");
+Check(PassiveWindow.DistanceToBox(snapBox, new Point(500, 300)) >
+      PassiveWindow.BoxSnapDistance,
+    "Far-away player or station boxes do not attract a drag");
+
 var mainBounds = new Rect(100, 100, 400, 400);
 Check(PassiveWindow.NearestDockSide(mainBounds,
     new Rect(508, 120, 350, 330), 30) == PassiveWindow.DockSide.Right,
