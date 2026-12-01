@@ -33,6 +33,9 @@ public partial class PassiveWindow : Window
     private bool _needRebuild = true;
     private bool _snapshotDirty = true;
     private bool _dragSessionActive;
+    private string? _passiveSummaryClaimId;
+    private CharacterFilterButton? _passivePicker;
+    private readonly Dictionary<OwnerKind, Button> _passiveLegend = new();
 
     public PassiveWindow(MainWindow main, UserSettings settings)
     {
@@ -171,7 +174,16 @@ public partial class PassiveWindow : Window
             _cards.Clear();
             _timers.Clear();
             CategoriesHost.Children.Clear();
-            SummaryHost.Content = null;
+            // The passive picker is also a popup anchor. Keep it attached when
+            // rebuilding for changes within the SAME claim.
+            if (_snapshot is null || _renderedClaimId != _snapshot.Claim.Id)
+            {
+                _passivePicker?.DismissPicker();
+                _passivePicker = null;
+                _passiveSummaryClaimId = null;
+                _passiveLegend.Clear();
+                SummaryHost.Content = null;
+            }
         }
         if (_snapshot is null)
         {
@@ -261,6 +273,40 @@ public partial class PassiveWindow : Window
     private void BuildSummary(ClaimDetails claim, IReadOnlyList<PassiveCraft> visible,
         ClaimViewPreferences preferences)
     {
+        if (_passiveSummaryClaimId == claim.Id && SummaryHost.Content is Border)
+        {
+            RefreshSummaryCounts(visible);
+            foreach (var kind in new[] { OwnerKind.Member, OwnerKind.NoPermissions, OwnerKind.NonMember })
+            {
+                if (!_passiveLegend.TryGetValue(kind, out var button)) continue;
+                var count = ClaimAccess.PassiveOwnerCount(
+                    claim, _snapshot!.Passives, preferences.Passive, kind);
+                var enabled = kind switch
+                {
+                    OwnerKind.Member => preferences.Passive.Members,
+                    OwnerKind.NoPermissions => preferences.Passive.NoPermissions,
+                    _ => preferences.Passive.NonMembers
+                };
+                var label = kind switch
+                {
+                    OwnerKind.Member => "Members",
+                    OwnerKind.NoPermissions => "No-Perms",
+                    _ => "Visitors"
+                };
+                button.Content = $"{label} {count}";
+                button.Opacity = enabled ? 1 : .40;
+            }
+            _passivePicker?.Configure(_snapshot!.Passives.Select(c =>
+                (c.OwnerId, ClaimAccess.OwnerName(claim, c.OwnerId, c.OwnerName)))
+                .Concat(claim.Members.Values.Select(member => (member.Id, member.Name))),
+                preferences.Passive, () => _main.OnFilterPreferencesChanged(),
+                preferences.FavoriteCharacterIds);
+            return;
+        }
+
+        _passivePicker?.DismissPicker();
+        _passiveSummaryClaimId = claim.Id;
+        _passiveLegend.Clear();
         var stack = new StackPanel();
         // The claim is already selected in Main; repeating its name wastes space.
         var counters = new WrapPanel { Margin = new Thickness(0, 3, 0, 2) };
@@ -306,6 +352,7 @@ public partial class PassiveWindow : Window
             };
             button.Click += (_, _) => _main.SetMembershipVisibility(kind, !_main.GetMembershipVisibility(kind, passive: true), passive: true);
             membership.Children.Add(button);
+            _passiveLegend[kind] = button;
         }
         stack.Children.Add(membership);
 
@@ -316,6 +363,7 @@ public partial class PassiveWindow : Window
         picker.Configure(players.Concat(claim.Members.Values.Select(member =>
             (member.Id, member.Name))), preferences.Passive,
             () => _main.OnFilterPreferencesChanged(), preferences.FavoriteCharacterIds);
+        _passivePicker = picker;
         controls.Children.Add(picker);
         stack.Children.Add(controls);
         stack.Children.Add(new Border
