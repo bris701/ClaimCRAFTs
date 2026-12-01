@@ -383,7 +383,7 @@ public partial class PassiveWindow : Window
         ClaimViewPreferences prefs)
     {
         var outer = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
-        var bar = new Grid { AllowDrop = true, Background = Brushes.Transparent };
+        var bar = new Grid { Background = Brushes.Transparent };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -411,7 +411,8 @@ public partial class PassiveWindow : Window
         var category = new Border
         {
             Background = Solid("#171E28"), CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(6, 4, 6, 5), AllowDrop = true
+            Padding = new Thickness(6, 4, 6, 5),
+            BorderBrush = Solid("#354152"), BorderThickness = new Thickness(1)
         };
         outer.Children.Add(category);
         StartDrag(grip, StationDrag, station, outer);
@@ -448,33 +449,6 @@ public partial class PassiveWindow : Window
             if (nowCollapsed) prefs.CollapsedPassiveCategories.Add(station);
             _main.OnFilterPreferencesChanged(saveOnly: true);
         };
-        bar.Drop += (_, e) =>
-        {
-            if (!e.Data.GetDataPresent(StationDrag)) return;
-            if (e.Data.GetData(StationDrag) is not string source) return;
-            CommitStationMove(prefs.StationOrder, source, station,
-                e.GetPosition(bar).Y >= bar.ActualHeight / 2);
-            e.Effects = DragDropEffects.Move;
-            e.Handled = true;
-        };
-        bar.DragOver += (_, e) =>
-        {
-            if (!e.Data.GetDataPresent(StationDrag) ||
-                e.Data.GetData(StationDrag) is not string source)
-            {
-                e.Effects = DragDropEffects.None;
-                e.Handled = true;
-                return;
-            }
-            PreviewStationMove(source, station, e.GetPosition(bar).Y >= bar.ActualHeight / 2);
-            e.Effects = DragDropEffects.Move;
-            e.Handled = true;
-        };
-        bar.DragEnter += (_, e) =>
-        {
-            if (e.Data.GetDataPresent(StationDrag)) bar.Background = Solid("#303B4A");
-        };
-        bar.DragLeave += (_, _) => bar.Background = Brushes.Transparent;
         return view;
     }
 
@@ -492,8 +466,7 @@ public partial class PassiveWindow : Window
         {
             BorderBrush = Solid("#354152"), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6), Background = Solid("#1A202B"),
-            Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0),
-            AllowDrop = true
+            Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0)
         };
         var content = new StackPanel();
         card.Child = content;
@@ -552,38 +525,6 @@ public partial class PassiveWindow : Window
             lines.Children.Add(line);
         }
         content.Children.Add(lines);
-        card.Drop += (_, e) =>
-        {
-            if (!e.Data.GetDataPresent(PlayerDrag)) return;
-            if (e.Data.GetData(PlayerDrag) is not string source) return;
-            var after = CategoryScroll.ViewportWidth >= 450
-                ? e.GetPosition(card).X >= card.ActualWidth / 2
-                : e.GetPosition(card).Y >= card.ActualHeight / 2;
-            CommitPlayerMove(prefs.PlayerOrder, source, id, after, ownerOrder);
-            e.Effects = DragDropEffects.Move;
-            e.Handled = true;
-        };
-        card.DragOver += (_, e) =>
-        {
-            if (!e.Data.GetDataPresent(PlayerDrag) ||
-                e.Data.GetData(PlayerDrag) is not string source)
-            {
-                e.Effects = DragDropEffects.None;
-                e.Handled = true;
-                return;
-            }
-            var after = CategoryScroll.ViewportWidth >= 450
-                ? e.GetPosition(card).X >= card.ActualWidth / 2
-                : e.GetPosition(card).Y >= card.ActualHeight / 2;
-            PreviewPlayerMove(source, id, after);
-            e.Effects = DragDropEffects.Move;
-            e.Handled = true;
-        };
-        card.DragEnter += (_, e) =>
-        {
-            if (e.Data.GetDataPresent(PlayerDrag)) card.BorderBrush = Solid("#8794FF");
-        };
-        card.DragLeave += (_, _) => card.BorderBrush = Solid("#354152");
         return card;
     }
 
@@ -597,60 +538,73 @@ public partial class PassiveWindow : Window
     private void StartDrag(TextBlock handle, string type, string value,
         FrameworkElement previewElement)
     {
+        // Track the captured pointer directly. OS drag/drop would enter a
+        // nested native drag loop and sometimes move the whole companion HWND.
+        // Keeping mouse capture inside WPF makes the box itself follow the
+        // cursor and allows a deliberate snap on mouse release.
         Point start = default;
         bool pressed = false;
+        bool dragging = false;
+        double originalOpacity = 1;
+
+        void End(bool commit)
+        {
+            if (!pressed && !dragging) return;
+            var hadDrag = dragging;
+            pressed = false;
+            dragging = false;
+            if (handle.IsMouseCaptured) handle.ReleaseMouseCapture();
+            if (!hadDrag) return;
+            if (commit) CommitPointerDrop(type, value);
+            ClearPointerDrop();
+            EndDragGhost();
+            previewElement.Opacity = originalOpacity;
+            _dragSessionActive = false;
+            FinishDragPreview();
+        }
+
         handle.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            pressed = true;
-            handle.CaptureMouse();
-            start = e.GetPosition(handle);
-        };
-        handle.PreviewMouseLeftButtonUp += (_, _) =>
-        {
-            pressed = false;
-            if (handle.IsMouseCaptured) handle.ReleaseMouseCapture();
+            if (_dragSessionActive || e.ChangedButton != MouseButton.Left) return;
+            pressed = handle.CaptureMouse();
+            if (!pressed) return;
+            start = e.GetPosition(this);
+            e.Handled = true; // Prevent any parent window caption handling.
         };
         handle.MouseMove += (_, e) =>
         {
-            if (!pressed || e.LeftButton != MouseButtonState.Pressed) return;
-            var at = e.GetPosition(handle);
-            if (Math.Abs(at.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(at.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
+            if (!pressed) return;
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                End(commit: false);
                 return;
-            pressed = false;
-            if (handle.IsMouseCaptured) handle.ReleaseMouseCapture();
-            _lastPreviewTarget = null;
-            _dragSessionActive = true;
-            void UpdateGhost(object? source, GiveFeedbackEventArgs feedback)
-            {
-                MoveDragGhostToCursor();
-                feedback.UseDefaultCursors = true;
-                feedback.Handled = true;
             }
-            void ContinueGhost(object? source, QueryContinueDragEventArgs _) =>
-                MoveDragGhostToCursor();
-
-            var previousOpacity = previewElement.Opacity;
-            try
+            var cursor = e.GetPosition(this);
+            if (!dragging)
             {
+                if (Math.Abs(cursor.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                    Math.Abs(cursor.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
+                    return;
+                dragging = true;
+                _dragSessionActive = true;
+                originalOpacity = previewElement.Opacity;
                 BeginDragGhost(previewElement, e.GetPosition(previewElement));
-                // Keep the original in its place as a subtle drop placeholder.
-                if (_dragGhost is not null) previewElement.Opacity = .28;
-                System.Windows.Media.CompositionTarget.Rendering += DragGhostRendering;
-                handle.GiveFeedback += UpdateGhost;
-                handle.QueryContinueDrag += ContinueGhost;
-                DragDrop.DoDragDrop(handle, new DataObject(type, value), DragDropEffects.Move);
+                if (_dragGhost is not null) previewElement.Opacity = .25;
             }
-            finally
-            {
-                handle.GiveFeedback -= UpdateGhost;
-                handle.QueryContinueDrag -= ContinueGhost;
-                System.Windows.Media.CompositionTarget.Rendering -= DragGhostRendering;
-                previewElement.Opacity = previousOpacity;
-                EndDragGhost();
-                _dragSessionActive = false;
-                FinishDragPreview();
-            }
+
+            MoveDragGhostToCursor();
+            UpdatePointerDrop(type, value, e.GetPosition(CategoryScroll));
+            e.Handled = true;
+        };
+        handle.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (!pressed) return;
+            End(commit: true);
+            e.Handled = true;
+        };
+        handle.LostMouseCapture += (_, _) =>
+        {
+            if (pressed || dragging) End(commit: false);
         };
     }
 
