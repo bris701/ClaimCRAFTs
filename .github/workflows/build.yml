@@ -20,7 +20,7 @@ jobs:
       - name: Run passive data and settings checks
         run: dotnet run --project ClaimCRAFTs.Tests/ClaimCRAFTs.Tests.csproj --configuration Release
 
-      # Development snapshots only. No release or main-branch artifacts are changed.
+      # Feature-branch snapshots only. Stable releases use release-v0.4.0.yml.
       - name: Publish v0.4.0 preview executable
         if: startsWith(github.ref, 'refs/heads/feature/v0.4.0-')
         shell: pwsh
