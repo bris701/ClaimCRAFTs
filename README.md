@@ -1,8 +1,17 @@
 # ClaimCRAFTs
 
-**ClaimCRAFTs v0.3.4** is a free, open-source Windows companion for tracking active public crafting projects in **BitCraft Online** claims. Search for a claim, watch its crafting activity, and see who is crafting, all from a compact desktop overlay.
+**ClaimCRAFTs v0.4.0** is a free, open-source Windows companion for tracking active public and passive crafting projects in **BitCraft Online** claims. Search for a claim, watch its crafting activity, and see who is crafting, all from a compact desktop overlay.
 
 ClaimCRAFTs is an independent community project. It is not affiliated with or endorsed by the developers of BitCraft Online.
+
+## What's new in v0.4.0
+
+- **Passives Overview:** A separate companion window monitors passive crafts, grouped by station and character. See Ready, Processing and Queued counts, completion labels, and live countdowns.
+- **Docked or independent windows:** Magnetically dock the Passives window to any side of the main window, or move the two windows independently. Window size, placement and docking state persist across sessions.
+- **Rearrangeable passive layout:** Drag whole station sections and individual character cards. Other boxes smoothly make room, with independent character order inside each station. Use the curved-arrow button in the Passives title bar to reset the default layout.
+- **Character and membership filters:** Click membership badges, search and select characters, mark frequently used characters as favorites, and optionally synchronize membership filters across both windows.
+- **Favorite claims:** Save claims to a favorites list for quick switching.
+- **Responsive layout:** Compact, resizable cards and pinned summaries stay legible during rapid window resizing. The two windows share claim data and live updates, and cached passive content stays visible when reopened.
 
 ## Screenshots
 
@@ -27,43 +36,23 @@ ClaimCRAFTs is an independent community project. It is not affiliated with or en
 
 ## Download and run
 
-**ClaimCRAFTs v0.3.4 is now available!** Download the latest Windows release from the [Releases page](https://github.com/bris701/ClaimCRAFTs/releases/latest). Extract the ZIP archive and run `ClaimCRAFTs.exe`. No separate .NET installation is required.
+**ClaimCRAFTs v0.4.0 is now available!** Download `ClaimCRAFTs-v0.4.0-win-x64.zip` from the [Releases page](https://github.com/bris701/ClaimCRAFTs/releases/latest). Extract the ZIP archive and run `ClaimCRAFTs.exe`. No separate .NET installation is required. Existing settings and saved claim selections are preserved.
 
 The Windows build is **self-contained**: it includes the .NET runtime and does not require installing .NET separately just to run it. Windows may display an unfamiliar-publisher warning for unsigned community applications; you can instead build the program yourself using the source instructions below.
 
 ### File integrity verification
 
-**ClaimCRAFTs v0.3.4 - `ClaimCRAFTs.exe` (SHA-256):**
+The [v0.4.0 release](https://github.com/bris701/ClaimCRAFTs/releases/tag/v0.4.0) includes a `SHA256SUMS.txt` file with the SHA-256 checksums of both the release ZIP and the `ClaimCRAFTs.exe` inside it.
 
-```text
-039493A2F7F530F3C81B955126EBB6B086E844002A69F86A4540290A21438D1A
-```
-
-**Previous release: [v0.3.3](https://github.com/bris701/ClaimCRAFTs/releases/tag/v0.3.3) - `ClaimCRAFTs.exe` (SHA-256):**
-
-```text
-F172538EB4A9F66FC796F59E09429810C4D8CDDB7618DA6DDDE9C35231E01E56
-```
-
-**Previous release: [v0.3.2](https://github.com/bris701/ClaimCRAFTs/releases/tag/v0.3.2) - `ClaimCRAFTs.exe` (SHA-256):**
-
-```text
-CB7266B3B462AF5835E3867A8B6711835726F51766443C662B13BC893F1D8705
-```
-
-**Previous release: [v0.3.1](https://github.com/bris701/ClaimCRAFTs/releases/tag/v0.3.1) - `ClaimCRAFTs.exe` (SHA-256):**
-
-```text
-1DE8E225EAE2A05755732ADCA22E48DB1386156DF91244B63ED877A5EAFB17CA
-```
-
-To verify the downloaded executable, extract the release ZIP, open PowerShell in the extracted folder, and run:
+To verify the downloaded executable, extract the ZIP, open PowerShell in that folder, and run:
 
 ```powershell
 Get-FileHash .\ClaimCRAFTs.exe -Algorithm SHA256
 ```
 
-Compare the resulting hash with the value listed for the version you downloaded. A matching hash confirms file integrity against the published reference, but does not guarantee the software is malware-free.
+Compare the hash against the `ClaimCRAFTs.exe` line in `SHA256SUMS.txt`. A matching hash confirms the downloaded file matches the release reference, but does not guarantee the software is malware-free.
+
+Previous stable release: [v0.3.4](https://github.com/bris701/ClaimCRAFTs/releases/tag/v0.3.4).
 
 ## Build from source (Windows)
 
@@ -101,16 +90,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 The build script publishes a **self-contained, single-file Windows x64 executable**. It uses the .NET 10 SDK, and NuGet restores the `MessagePack` 3.1.12 dependency automatically. You do not need Visual Studio to build it. To run the app from source while developing, use `run.ps1` instead.
 
-> **Note:** The application has been built and tested on Windows, including claims with 60+ active crafts. The GitHub Actions workflow also compiles the source on Windows when changes are pushed; this is separate from the self-contained release build.
+> **Note:** ClaimCRAFTs has been tested on Windows with both small and high-volume claims, including many passive jobs and characters. GitHub Actions also builds and runs automated data/settings checks on Windows.
 
 ## Using ClaimCRAFTs
 
-1. Open **Settings** using the gear icon or selected claim name.
-2. Search for a claim and choose a match.
-3. Return to the overview to monitor its public crafting projects.
-4. Use the **Live** switch to enable or pause automatic updates, and the circular refresh icon for a manual refresh.
+1. Use the claim selector at the top of the main window to search for and choose a claim.
+2. Monitor active public crafts in the main window. Select **Passives** to open or hide the companion passive overview.
+3. In Passives, drag the dotted handles to rearrange stations or character cards, or use the curved-arrow icon to reset their layout.
+4. Use the membership badges and **Characters** dropdowns to filter jobs. The padlock next to **Sync windows** controls whether membership filters are linked.
+5. Use the **Live** switch to enable or pause automatic updates, and the circular refresh icon for a manual refresh. Adjust appearance in Settings.
 
-Only public, active, non-passive, unfinished crafts appear. The badge colors indicate claim membership and storage privileges. Appearance settings are saved automatically.
+The main overview shows public, active, non-passive, unfinished crafts. The separate Passives Overview displays passive jobs and their status. The badge colors indicate claim membership and storage privileges. Appearance settings are saved automatically.
 
 ## Data source and thanks
 

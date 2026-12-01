@@ -14,7 +14,7 @@ public sealed class ApiClient : IDisposable
     public ApiClient()
     {
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("ClaimCRAFTs/0.3.4");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("ClaimCRAFTs/0.4.0");
     }
 
     private async Task<JsonDocument> GetJsonAsync(string path, CancellationToken token)
@@ -39,7 +39,7 @@ public sealed class ApiClient : IDisposable
             JsonData.Int64(row, "tier") is long tier ? (int)tier : null)).ToArray();
     }
 
-    public async Task<CraftSnapshot> FetchSnapshotAsync(string claimId, ClaimDetails? cachedClaim, CancellationToken token)
+    public async Task<CraftSnapshot> FetchSnapshotAsync(string claimId, ClaimDetails? cachedClaim, bool includePassive, CancellationToken token)
     {
         var safeId = JsonData.ValidateId(claimId);
         // Claim details can contain large inventory/building data that this overlay never uses.
@@ -48,15 +48,15 @@ public sealed class ApiClient : IDisposable
         if (cachedClaim is not null && cachedClaim.Id == safeId)
         {
             using var craftingOnly = await GetJsonAsync(
-                $"/api/bitcraft/claims/{safeId}/crafting?include_private=false&include_passive=false", token);
-            return new CraftSnapshot(cachedClaim, ParseCrafts(craftingOnly.RootElement));
+                $"/api/bitcraft/claims/{safeId}/crafting?include_private=false&include_passive={includePassive.ToString().ToLowerInvariant()}", token);
+            return new CraftSnapshot(cachedClaim, ParseCrafts(craftingOnly.RootElement), (includePassive ? ParsePassives(craftingOnly.RootElement) : []));
         }
 
         // Initial/full refresh: two read-only requests in parallel, no per-project REST calls.
         using var claimTaskCancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         var detailsTask = GetJsonAsync($"/api/bitcraft/claims/{safeId}", claimTaskCancel.Token);
         var craftingTask = GetJsonAsync(
-            $"/api/bitcraft/claims/{safeId}/crafting?include_private=false&include_passive=false", claimTaskCancel.Token);
+            $"/api/bitcraft/claims/{safeId}/crafting?include_private=false&include_passive={includePassive.ToString().ToLowerInvariant()}", claimTaskCancel.Token);
         JsonDocument? details = null;
         JsonDocument? crafts = null;
         try
@@ -64,7 +64,7 @@ public sealed class ApiClient : IDisposable
             await Task.WhenAll(detailsTask, craftingTask);
             details = await detailsTask;
             crafts = await craftingTask;
-            return new CraftSnapshot(ParseClaim(details.RootElement), ParseCrafts(crafts.RootElement));
+            return new CraftSnapshot(ParseClaim(details.RootElement), ParseCrafts(crafts.RootElement), (includePassive ? ParsePassives(crafts.RootElement) : []));
         }
         catch
         {
@@ -189,6 +189,93 @@ public sealed class ApiClient : IDisposable
             JsonData.DateTime(row, "timestamp"),
             outputName);
         return craft.IsFinished ? null : craft;
+    }
+
+
+    internal static IReadOnlyList<PassiveCraft> ParsePassives(JsonElement root)
+    {
+        var rows = root;
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            var wrapped = JsonData.Property(root, "crafts");
+            if (wrapped.ValueKind == JsonValueKind.Undefined) wrapped = JsonData.Property(root, "data");
+            if (wrapped.ValueKind != JsonValueKind.Undefined) rows = wrapped;
+        }
+        if (rows.ValueKind == JsonValueKind.Array)
+            return rows.EnumerateArray().Select(ParsePassive).OfType<PassiveCraft>().ToArray();
+
+        // Match the existing active-craft parser's support for column-oriented responses.
+        if (rows.ValueKind == JsonValueKind.Object &&
+            JsonData.Property(rows, "id") is { ValueKind: JsonValueKind.Array } ids)
+        {
+            var output = new List<PassiveCraft>();
+            for (var i = 0; i < ids.GetArrayLength(); i++)
+            {
+                using var buffer = new System.IO.MemoryStream();
+                using (var writer = new Utf8JsonWriter(buffer))
+                {
+                    writer.WriteStartObject();
+                    foreach (var column in rows.EnumerateObject())
+                    {
+                        if (column.Value.ValueKind != JsonValueKind.Array ||
+                            column.Value.GetArrayLength() != ids.GetArrayLength())
+                            throw new FormatException($"Malformed craft column: {column.Name}");
+                        writer.WritePropertyName(column.Name);
+                        column.Value[i].WriteTo(writer);
+                    }
+                    writer.WriteEndObject();
+                }
+                using var doc = JsonDocument.Parse(buffer.ToArray());
+                if (ParsePassive(doc.RootElement) is { } craft) output.Add(craft);
+            }
+            return output;
+        }
+        if (rows.ValueKind == JsonValueKind.Object && !rows.EnumerateObject().Any()) return [];
+        throw new FormatException("Unexpected passive crafting response.");
+    }
+
+    private static PassiveCraft? ParsePassive(JsonElement row)
+    {
+        if (row.ValueKind != JsonValueKind.Object)
+            throw new FormatException("Invalid passive craft row.");
+        if (!string.Equals(JsonData.String(row, "kind"), "Passive", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var functions = JsonData.Property(row, "building_function_types");
+        var functionIds = new List<long>();
+        if (functions.ValueKind == JsonValueKind.Array)
+            foreach (var f in functions.EnumerateArray())
+                if (JsonData.Int64(f) is long id) functionIds.Add(id);
+        var outputs = JsonData.Property(row, "outputs");
+        var first = outputs.ValueKind == JsonValueKind.Array && outputs.GetArrayLength() > 0
+            ? outputs[0] : default;
+        var outputNames = new List<string>();
+        if (outputs.ValueKind == JsonValueKind.Array)
+            foreach (var output in outputs.EnumerateArray())
+                if (JsonData.String(output, "name") is { Length: > 0 } name &&
+                    !outputNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+                    outputNames.Add(name);
+        var duration = JsonData.Property(row, "duration_seconds");
+        var seconds = duration.ValueKind == JsonValueKind.Number && duration.TryGetDouble(out var value)
+            ? value : (double?)null;
+        var tier = JsonData.Int64(first, "tier");
+        return new PassiveCraft(
+            JsonData.RequireId(row, "id"),
+            JsonData.Id(row, "building_id") ?? "0",
+            JsonData.String(row, "building_name") ?? "Unknown station",
+            functionIds,
+            JsonData.Id(row, "owner_id") ?? "0",
+            JsonData.String(row, "owner_name") ?? "",
+            (int)(JsonData.Int64(row, "recipe_id") ?? 0),
+            JsonData.String(row, "recipe_name") ?? "Unknown recipe",
+            JsonData.String(first, "name"),
+            tier is long n && n >= 0 && n <= int.MaxValue ? (int)n : null,
+            JsonData.String(row, "status") ?? "Unknown",
+            JsonData.DateTime(row, "timestamp"),
+            seconds,
+            JsonData.Int64(row, "slot"))
+        {
+            OutputNames = outputNames
+        };
     }
 
     public void Dispose() => _http.Dispose();

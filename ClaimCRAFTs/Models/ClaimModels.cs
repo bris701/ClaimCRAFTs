@@ -34,7 +34,34 @@ public sealed record CraftProject(
         || ProgressPercent == 100;
 }
 
-public sealed record CraftSnapshot(ClaimDetails Claim, IReadOnlyList<CraftProject> Projects);
+public sealed record CraftSnapshot(
+    ClaimDetails Claim, IReadOnlyList<CraftProject> Projects, IReadOnlyList<PassiveCraft> Passives);
+
+public sealed record PassiveCraft(
+    string Id, string BuildingId, string BuildingName, IReadOnlyList<long> FunctionIds,
+    string OwnerId, string OwnerName, int RecipeId, string RecipeName, string? OutputName,
+    int? OutputTier, string Status, DateTimeOffset? Timestamp, double? DurationSeconds, long? Slot)
+{
+    public IReadOnlyList<string> OutputNames { get; init; } = [];
+
+    public DateTimeOffset? FinishesAt =>
+        Status.Equals("Processing", StringComparison.OrdinalIgnoreCase) &&
+        Timestamp is DateTimeOffset started && DurationSeconds is double seconds &&
+        double.IsFinite(seconds) && seconds >= 0 && seconds < 315360000
+            ? started.AddSeconds(seconds) : null;
+
+    public string ProductName
+    {
+        get
+        {
+            var name = (OutputNames.Count > 1 ? string.Join(" + ", OutputNames) : OutputName ?? RecipeName).Trim();
+            while (name.EndsWith(" Output", StringComparison.OrdinalIgnoreCase))
+                name = name[..^" Output".Length].TrimEnd();
+            return name;
+        }
+    }
+}
 
 public sealed record LiveMessage(
-    string Type, string? ClaimId, string? CraftId, long? Progress, DateTimeOffset? LockExpiration);
+    string Type, string? ClaimId, string? CraftId, long? Progress, DateTimeOffset? LockExpiration,
+    string? Status = null, long? Slot = null, DateTimeOffset? Timestamp = null);

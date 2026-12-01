@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="ClaimCRAFTs" Width="435" Height="690" MinWidth="350" MinHeight="365"
+        Title="ClaimCRAFTs" Icon="pack://application:,,,/Assets/claimcrafts.ico" Width="435" Height="690" MinWidth="350" MinHeight="365"
         WindowStyle="None" ResizeMode="CanResize" AllowsTransparency="True"
         Background="Transparent" Topmost="True" ShowInTaskbar="True"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -47,10 +47,16 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <!-- Full-width selector: left-aligned claim name and right-aligned U+2BC6 glyph. -->
-          <Button Grid.Row="0" Style="{StaticResource ClaimSelectorButton}"
-                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="27"
-                  Margin="0,0,0,6" Padding="10,3" Click="SettingsButton_Click"
-                  ToolTip="Click to search or change claims">
+          <Grid Grid.Row="0" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button x:Name="ClaimSelectorButton" Grid.Column="0" Style="{StaticResource ClaimSelectorButton}"
+                    HorizontalAlignment="Left" HorizontalContentAlignment="Stretch"
+                    Width="235" Height="27" Padding="10,3" Click="ClaimSelectorButton_Click"
+                    ToolTip="Search and select a claim">
             <Grid HorizontalAlignment="Stretch" VerticalAlignment="Center">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -64,7 +70,24 @@
                          Foreground="{DynamicResource DisplayTextBrush}" VerticalAlignment="Center"
                          HorizontalAlignment="Right" Margin="9,0,0,0"/>
             </Grid>
-          </Button>
+            </Button>
+            <Button x:Name="FavoritesButton" Grid.Column="1"
+                    Width="27" Height="27" Padding="0"
+                    Margin="5,0,0,0" Style="{StaticResource PrimaryButton}"
+                    ToolTip="Favorite claims" Click="FavoritesButton_Click">
+              <!-- Vector geometry is centered optically and geometrically,
+                   without the font baseline offset of a Unicode star. -->
+              <Viewbox Width="17" Height="17" Stretch="Uniform"
+                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Path Fill="#E8C968"
+                      Data="M 10,0.8 L 12.9,6.8 L 19.5,7.7 L 14.7,12.4 L 15.9,19.1 L 10,15.9 L 4.1,19.1 L 5.3,12.4 L 0.5,7.7 L 7.1,6.8 Z"/>
+              </Viewbox>
+            </Button>
+            <Button x:Name="PassivesButton" Grid.Column="2" Content="Passives" Height="27"
+                    Padding="9,3" Margin="5,0,0,0" Style="{StaticResource PrimaryButton}"
+                    ToolTip="Open or hide the passive crafting monitor"
+                    Click="PassivesButton_Click" />
+          </Grid>
           <Grid Grid.Row="1" Margin="2,0,2,5">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -121,26 +144,20 @@
           </ScrollViewer>
         </Grid>
         <Grid x:Name="SettingsView" Visibility="Collapsed">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <StackPanel Grid.Row="0" Margin="3,1,0,8">
-            <TextBlock Text="ClaimCRAFTs settings" Foreground="#F2F5F9" FontSize="16" FontWeight="Bold"/>
-            <TextBlock Text="Choose any BitCraft claim, then customize the overlay." Foreground="#9BA8B8" FontSize="10"/>
-          </StackPanel>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Grid Grid.Row="0" Margin="3,1,0,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="ClaimCRAFTs settings" Foreground="#F2F5F9" FontSize="16"
+                       FontWeight="Bold" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="Done" Style="{StaticResource PrimaryButton}"
+                    Padding="13,7" Click="DoneButton_Click" />
+          </Grid>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <ScrollViewer.Resources><Style TargetType="{x:Type ScrollBar}" BasedOn="{StaticResource DarkScrollBar}"/></ScrollViewer.Resources>
             <StackPanel Margin="3,0,8,0">
-              <TextBlock Text="SELECT A CLAIM" Foreground="#9BA8B8" FontWeight="Bold" FontSize="10" Margin="0,0,0,4" />
-              <Grid Margin="0,0,0,6">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBox x:Name="ClaimSearchInput" Style="{StaticResource DarkTextBox}" Height="33" Padding="8,6"
-                         ToolTip="Search by claim name" KeyDown="ClaimSearchInput_KeyDown"/>
-                <Button x:Name="SearchButton" Grid.Column="1" Content="Search" Margin="5,0,0,0" Padding="10,5"
-                        Style="{StaticResource PrimaryButton}" Click="SearchButton_Click"/>
-              </Grid>
-              <TextBlock x:Name="SearchStatus" Text="Type a claim name and select Search."
-                         Foreground="#9BA8B8" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,4"/>
-              <StackPanel x:Name="SearchResults" Margin="0,0,0,12" />
-
               <TextBlock Text="BACKGROUND OPACITY" Foreground="#9BA8B8" FontWeight="Bold" FontSize="10" Margin="0,0,0,2"/>
               <DockPanel Margin="0,0,0,8">
                 <TextBlock x:Name="BackgroundOpacityValue" DockPanel.Dock="Right" Foreground="#DCE4EF" FontSize="10" Width="40" TextAlignment="Right"/>
@@ -184,9 +201,6 @@
               </TextBlock>
             </StackPanel>
           </ScrollViewer>
-          <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,7,0,0">
-            <Button Content="Done" Style="{StaticResource PrimaryButton}" Padding="13,7" Click="DoneButton_Click"/>
-          </StackPanel>
         </Grid>
       </Grid>
       <Grid Grid.RowSpan="2">

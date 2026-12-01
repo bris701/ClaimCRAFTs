@@ -1,0 +1,73 @@
+name: Publish ClaimCRAFTs v0.4.0
+
+# Only the approved release merge commit can publish this version.
+# Other pushes to main still run the regular Windows source build.
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  publish-v040:
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release ClaimCRAFTs v0.4.0')
+    runs-on: windows-latest
+    steps:
+      - name: Check out approved release
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore and compile
+        shell: pwsh
+        run: |
+          dotnet restore ClaimCRAFTs/ClaimCRAFTs.csproj
+          if ($LASTEXITCODE -ne 0) { throw "Restore failed" }
+          dotnet build ClaimCRAFTs/ClaimCRAFTs.csproj --configuration Release --no-restore
+          if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+
+      - name: Run passive data and settings checks
+        shell: pwsh
+        run: |
+          dotnet run --project ClaimCRAFTs.Tests/ClaimCRAFTs.Tests.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw "Regression checks failed" }
+
+      - name: Publish self-contained Windows executable
+        shell: pwsh
+        run: .\build.ps1
+
+      - name: Package release ZIP and SHA-256 checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force release | Out-Null
+          $exe = 'publish/win-x64/ClaimCRAFTs.exe'
+          $zip = 'release/ClaimCRAFTs-v0.4.0-win-x64.zip'
+          Compress-Archive -Path $exe -DestinationPath $zip -CompressionLevel Optimal -Force
+          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          @(
+            "$exeHash  ClaimCRAFTs.exe"
+            "$zipHash  ClaimCRAFTs-v0.4.0-win-x64.zip"
+          ) | Set-Content 'release/SHA256SUMS.txt' -Encoding ascii
+          $body = Get-Content '.github/RELEASE_NOTES_v0.4.0.md' -Raw
+          $body += [Environment]::NewLine + '### SHA-256 of ClaimCRAFTs.exe' +
+            [Environment]::NewLine + $exeHash + [Environment]::NewLine +
+            '### SHA-256 of release ZIP' + [Environment]::NewLine + $zipHash
+          [System.IO.File]::WriteAllText(
+            (Join-Path $PWD 'release/RELEASE_NOTES.md'),
+            $body, [System.Text.UTF8Encoding]::new($false))
+
+      - name: Publish stable GitHub release and asset files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release create v0.4.0 'release/ClaimCRAFTs-v0.4.0-win-x64.zip' 'release/SHA256SUMS.txt' --title 'ClaimCRAFTs v0.4.0' --notes-file 'release/RELEASE_NOTES.md' --target "$env:GITHUB_SHA" --latest
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release publishing failed" }
