@@ -1,0 +1,110 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using ClaimCRAFTs.Models;
+
+namespace ClaimCRAFTs;
+
+/// <summary>
+/// Local pointer-based rearrangement. Unlike WPF's OS drag/drop loop this
+/// captures only a mouse within the passive window, never moves its HWND,
+/// and commits the nearest valid target when the mouse is released.
+/// </summary>
+public partial class PassiveWindow
+{
+    internal const double BoxSnapDistance = 56;
+
+    private sealed record PointerDrop(string Id, bool After, Border Highlight);
+    private PointerDrop? _pointerDrop;
+    private Border? _highlightedDrop;
+    private Brush? _savedHighlightBrush;
+
+    private void ClearPointerDrop()
+    {
+        if (_highlightedDrop is not null)
+            _highlightedDrop.BorderBrush = _savedHighlightBrush;
+        _highlightedDrop = null;
+        _savedHighlightBrush = null;
+        _pointerDrop = null;
+    }
+
+    private void UpdatePointerDrop(string type, string source, Point cursor)
+    {
+        var next = FindPointerDrop(type, source, cursor);
+        if (!ReferenceEquals(next?.Highlight, _highlightedDrop))
+        {
+            if (_highlightedDrop is not null)
+                _highlightedDrop.BorderBrush = _savedHighlightBrush;
+            _highlightedDrop = next?.Highlight;
+            _savedHighlightBrush = _highlightedDrop?.BorderBrush;
+            if (_highlightedDrop is not null)
+                _highlightedDrop.BorderBrush = Solid("#54DDEB");
+        }
+        _pointerDrop = next;
+    }
+
+    private PointerDrop? FindPointerDrop(string type, string source, Point cursor)
+    {
+        if (cursor.X < 0 || cursor.Y < 0 ||
+            cursor.X > CategoryScroll.ActualWidth ||
+            cursor.Y > CategoryScroll.ActualHeight) return null;
+
+        PointerDrop? best = null;
+        var nearest = BoxSnapDistance;
+
+        void Consider(string id, FrameworkElement element, Border border, bool horizontal)
+        {
+            if (id == source || !element.IsVisible ||
+                element.ActualWidth <= 0 || element.ActualHeight <= 0) return;
+            Point origin;
+            try { origin = element.TranslatePoint(new Point(), CategoryScroll); }
+            catch (InvalidOperationException) { return; }
+            var rect = new Rect(origin, new Size(element.ActualWidth, element.ActualHeight));
+            var dx = Math.Max(0, Math.Max(rect.Left - cursor.X, cursor.X - rect.Right));
+            var dy = Math.Max(0, Math.Max(rect.Top - cursor.Y, cursor.Y - rect.Bottom));
+            var distance = Math.Sqrt(dx * dx + dy * dy);
+            if (distance > nearest) return;
+            nearest = distance;
+            var after = horizontal
+                ? cursor.X >= rect.Left + rect.Width / 2
+                : cursor.Y >= rect.Top + rect.Height / 2;
+            best = new PointerDrop(id, after, border);
+        }
+
+        if (type == StationDrag)
+        {
+            foreach (var station in _stationViews.Values)
+            {
+                if (station.Root is not FrameworkElement element) continue;
+                if (element is not StackPanel stack ||
+                    stack.Children.Count == 0 ||
+                    stack.Children[0] is not Border border) continue;
+                Consider(station.Name, element, border, horizontal: false);
+            }
+        }
+        else if (type == PlayerDrag)
+        {
+            foreach (var station in _stationViews.Values)
+            {
+                foreach (var (id, player) in station.Players)
+                {
+                    Consider(id, player.Card, player.Card,
+                        horizontal: CategoryScroll.ViewportWidth >= 450);
+                }
+            }
+        }
+        return best;
+    }
+
+    private void CommitPointerDrop(string type, string source)
+    {
+        if (_pointerDrop is not { } target || _snapshot is null ||
+            source == target.Id) return;
+        var preferences = _settings.ForClaim(_snapshot.Claim.Id);
+        if (type == StationDrag)
+            CommitStationMove(preferences.StationOrder, source, target.Id, target.After);
+        else if (type == PlayerDrag)
+            CommitPlayerMove(preferences.PlayerOrder, source, target.Id, target.After,
+                _snapshot.Passives.Select(c => c.OwnerId).Distinct(StringComparer.Ordinal));
+    }
+}
