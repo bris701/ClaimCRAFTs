@@ -943,10 +943,7 @@ public partial class PassiveWindow : Window
 
         // Only reset box arrangements (and default expanded categories), not
         // window placement, magnetic docking, favorites, or character filters.
-        preferences.StationOrder.Clear();
-        preferences.PlayerOrder.Clear();
-        preferences.StationPlayerOrders?.Clear();
-        preferences.CollapsedPassiveCategories.Clear();
+        preferences.ResetPassiveLayout();
 
         _needRebuild = true;
         _snapshotDirty = true;
