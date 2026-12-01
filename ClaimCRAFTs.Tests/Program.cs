@@ -98,6 +98,24 @@ selection.ToggleCharacter("1");
 Check(selection.AllPlayers && selection.PlayerIds.Count == 0,
     "Unticking the last character automatically restores Show All");
 
+// The preview is a full-box bitmap moving inside a clipped Canvas, not
+// an adorner or an operating-system drag/drop surface.
+Check(PassiveWindow.PreviewScale(new Size(400, 200), new Size(600, 400)) == 1,
+    "Small dragged cards retain their original size");
+Check(Math.Abs(PassiveWindow.PreviewScale(new Size(500, 1000), new Size(360, 500)) -
+               492d / 1000d) < .001,
+    "Tall dragged stations fit completely within the available viewport");
+var dragPosition = PassiveWindow.ConfinePreview(
+    new Point(170, 140), new Point(25, 20),
+    new Size(120, 100), new Size(360, 280));
+Check(dragPosition == new Point(145, 120),
+    "Preview follows pointer while preserving where the grip was picked up");
+dragPosition = PassiveWindow.ConfinePreview(
+    new Point(800, 700), new Point(25, 20),
+    new Size(120, 100), new Size(360, 280));
+Check(dragPosition == new Point(240, 180),
+    "Dragged boxes remain within the passive viewport even at the edges");
+
 var snapBox = new Rect(100, 100, 150, 100);
 Check(PassiveWindow.DistanceToBox(snapBox, new Point(125, 125)) == 0,
     "Dragging inside an available box is a valid drop target");
