@@ -55,7 +55,7 @@
             </Grid.ColumnDefinitions>
             <Button x:Name="ClaimSelectorButton" Grid.Column="0" Style="{StaticResource ClaimSelectorButton}"
                     HorizontalAlignment="Left" HorizontalContentAlignment="Stretch"
-                    Width="238" Height="27" Padding="10,3" Click="ClaimSelectorButton_Click"
+                    Width="235" Height="27" Padding="10,3" Click="ClaimSelectorButton_Click"
                     ToolTip="Search and select a claim">
             <Grid HorizontalAlignment="Stretch" VerticalAlignment="Center">
               <Grid.ColumnDefinitions>
