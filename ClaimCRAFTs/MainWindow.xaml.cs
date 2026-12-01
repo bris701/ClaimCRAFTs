@@ -534,14 +534,34 @@ public partial class MainWindow : Window
                 FontSize = 13.5, FontWeight = FontWeights.Bold
             });
             _mainSummaryHeader.Children.Add(_mainSummaryCount);
-            var counts = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
+            // Counts and padlock share a row. At minimum window width the
+            // membership badges may wrap, but sync remains right-aligned.
+            var legendRow = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+            legendRow.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star)
+            });
+            legendRow.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = GridLength.Auto
+            });
+            var counts = new WrapPanel();
             _mainSummaryMembers = InteractiveBadge("", OwnerKind.Member);
             _mainSummaryNoPerms = InteractiveBadge("", OwnerKind.NoPermissions);
             _mainSummaryVisitors = InteractiveBadge("", OwnerKind.NonMember);
             counts.Children.Add(_mainSummaryMembers);
             counts.Children.Add(_mainSummaryNoPerms);
             counts.Children.Add(_mainSummaryVisitors);
-            _mainSummaryHeader.Children.Add(counts);
+            Grid.SetColumn(counts, 0);
+            legendRow.Children.Add(counts);
+            _mainSyncButton = new WindowSyncButton(
+                _settings.SyncMembershipFilters, SetMembershipSync)
+            {
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            Grid.SetColumn(_mainSyncButton, 1);
+            legendRow.Children.Add(_mainSyncButton);
+            _mainSummaryHeader.Children.Add(legendRow);
             _mainSummaryHeader.Children.Add(MainFilterControls());
             CraftSummaryHost.Content = Card(_mainSummaryHeader, "#202A37",
                 new Thickness(0, 0, 0, 2), new Thickness(7, 4, 7, 2));
