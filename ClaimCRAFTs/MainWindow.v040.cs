@@ -104,48 +104,22 @@ public partial class MainWindow
 
     private UIElement MainFilterControls()
     {
-        // Fixed-width character picker and a separate, right-justified sync
-        // row also fit at the main window's minimum supported width.
-        var container = new Grid { Margin = new Thickness(0, 3, 0, 0) };
-        container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        container.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        if (_snapshot is null) return container;
-
-        _mainCharacterPicker = new CharacterFilterButton();
-        _mainCharacterPicker.Configure(
-            _snapshot.Projects.Select(c => (c.OwnerId, OwnerName(c)))
-                .Concat(_snapshot.Claim.Members.Values.Select(member => (member.Id, member.Name))),
-            _settings.ForClaim(_snapshot.Claim.Id).Main,
-            () => OnFilterPreferencesChanged(),
-            _settings.ForClaim(_snapshot.Claim.Id).FavoriteCharacterIds);
-        Grid.SetRow(_mainCharacterPicker, 0);
-        Grid.SetColumn(_mainCharacterPicker, 0);
-        container.Children.Add(_mainCharacterPicker);
-
-        _mainSyncButton = new WindowSyncButton(
-            _settings.SyncMembershipFilters, SetMembershipSync)
+        // The character selector lives on its own row, while Sync windows
+        // belongs beside the membership legend above it.
+        var picker = new CharacterFilterButton();
+        _mainCharacterPicker = picker;
+        if (_snapshot is not null)
         {
-            HorizontalAlignment = HorizontalAlignment.Right
-        };
-        Grid.SetRow(_mainSyncButton, 0);
-        Grid.SetColumn(_mainSyncButton, 1);
-        container.Children.Add(_mainSyncButton);
-
-        void ArrangeSync()
-        {
-            // Keep both controls on one line when there is room, but retain
-            // the full-width fixed picker and push sync to a right-aligned
-            // second line at the main window's minimum width.
-            var needed = _mainCharacterPicker.Width + _mainSyncButton.ActualWidth + 6;
-            var narrow = container.ActualWidth < needed;
-            Grid.SetRow(_mainSyncButton, narrow ? 1 : 0);
-            Grid.SetColumnSpan(_mainCharacterPicker, narrow ? 2 : 1);
+            var prefs = _settings.ForClaim(_snapshot.Claim.Id);
+            picker.Configure(
+                _snapshot.Projects.Select(c => (c.OwnerId, OwnerName(c)))
+                    .Concat(_snapshot.Claim.Members.Values.Select(member => (member.Id, member.Name))),
+                prefs.Main,
+                () => OnFilterPreferencesChanged(),
+                prefs.FavoriteCharacterIds);
         }
-        container.SizeChanged += (_, _) => ArrangeSync();
-        _mainSyncButton.Loaded += (_, _) => ArrangeSync();
-        return container;
+        picker.Margin = new Thickness(0, 3, 0, 0);
+        return picker;
     }
 
     private void PassivesButton_Click(object sender, RoutedEventArgs e)
