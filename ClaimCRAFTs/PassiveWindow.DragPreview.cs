@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using ClaimCRAFTs.Models;
 
 namespace ClaimCRAFTs;
@@ -36,9 +38,9 @@ public partial class PassiveWindow
         {
             var desired = _previewPlayers
                 .Where(id => station.Players.ContainsKey(id))
-                .Select(id => (UIElement)station.Players[id].Card)
+                .Select(id => DragLayoutElement(station.Players[id].Card))
                 .ToArray();
-            AlignChildren(station.Panel.Children, desired);
+            ShoveChildrenIntoOrder(station.Panel, desired);
         }
     }
 
@@ -55,8 +57,72 @@ public partial class PassiveWindow
         else
             PassivePresentation.MoveBefore(_previewStations, source, target, _previewStations.ToArray());
         var desired = _previewStations.Where(id => _stationViews.ContainsKey(id))
-            .Select(id => _stationViews[id].Root).ToArray();
-        AlignChildren(CategoriesHost.Children, desired);
+            .Select(id => DragLayoutElement(_stationViews[id].Root)).ToArray();
+        ShoveChildrenIntoOrder(CategoriesHost, desired);
+    }
+
+    private UIElement DragLayoutElement(UIElement element) =>
+        ReferenceEquals(element, _dragGhost) && _dragPlaceholder is not null
+            ? _dragPlaceholder : element;
+
+    /// <summary>
+    /// Move the placeholder through the real StackPanel/WrapPanel on hover,
+    /// so surrounding boxes visibly make room BEFORE mouse release.
+    /// The small translation animations start each card from its previous
+    /// on-screen position and ease it into its new layout slot.
+    /// </summary>
+    private static void ShoveChildrenIntoOrder(Panel panel, IReadOnlyList<UIElement> desired)
+    {
+        if (panel.Children.Count == desired.Count &&
+            desired.Where((item, index) => !ReferenceEquals(panel.Children[index], item))
+                .Any() == false)
+            return;
+
+        // Only animate reasonably sized visible groups. Large/hidden groups
+        // still reorder immediately without frame-heavy animation overhead.
+        var animate = panel.IsVisible && desired.Count <= 60;
+        var before = new Dictionary<FrameworkElement, Point>();
+        if (animate)
+        {
+            foreach (var element in panel.Children.OfType<FrameworkElement>())
+            {
+                if (!element.IsVisible || element.ActualWidth <= 0) continue;
+                try { before[element] = element.TranslatePoint(new Point(), panel); }
+                catch (InvalidOperationException) { }
+            }
+        }
+
+        // Clear any in-flight translation after capturing its currently
+        // visible position so rapid successive swaps remain smooth.
+        foreach (var element in panel.Children.OfType<FrameworkElement>())
+            if (element.RenderTransform is TranslateTransform)
+                element.RenderTransform = Transform.Identity;
+
+        AlignChildren(panel.Children, desired);
+        if (!animate || before.Count == 0) return;
+        panel.UpdateLayout();
+
+        foreach (var (element, oldPosition) in before)
+        {
+            if (!panel.Children.Contains(element)) continue;
+            Point destination;
+            try { destination = element.TranslatePoint(new Point(), panel); }
+            catch (InvalidOperationException) { continue; }
+            var dx = oldPosition.X - destination.X;
+            var dy = oldPosition.Y - destination.Y;
+            if (Math.Abs(dx) < 1 && Math.Abs(dy) < 1) continue;
+
+            var translation = new TranslateTransform(dx, dy);
+            element.RenderTransform = translation;
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            var duration = TimeSpan.FromMilliseconds(145);
+            if (Math.Abs(dx) >= 1)
+                translation.BeginAnimation(TranslateTransform.XProperty,
+                    new DoubleAnimation(0, duration) { EasingFunction = ease });
+            if (Math.Abs(dy) >= 1)
+                translation.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(0, duration) { EasingFunction = ease });
+        }
     }
 
     private void CommitPlayerMove(List<string> permanent, string source,
