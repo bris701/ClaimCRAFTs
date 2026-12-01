@@ -84,7 +84,24 @@ public sealed class ClaimViewPreferences
 {
     public ViewFilters Main { get; set; } = new();
     public ViewFilters Passive { get; set; } = new();
+    // Legacy per-claim order is retained as a fallback for existing users.
     public List<string> PlayerOrder { get; set; } = [];
+    // New independent order for each passive station. Reordering Kilns must
+    // never rearrange Smelters, even after the drag is committed.
+    public Dictionary<string, List<string>> StationPlayerOrders { get; set; } =
+        new(StringComparer.Ordinal);
+
+    public List<string> EditablePlayerOrderFor(string station)
+    {
+        StationPlayerOrders ??= new(StringComparer.Ordinal);
+        if (!StationPlayerOrders.TryGetValue(station, out var order))
+        {
+            order = new List<string>(PlayerOrder ?? []);
+            StationPlayerOrders[station] = order;
+        }
+        return order;
+    }
+
     public List<string> FavoriteCharacterIds { get; set; } = [];
     public List<string> StationOrder { get; set; } = [];
     public List<string> CollapsedPassiveCategories { get; set; } = [];
