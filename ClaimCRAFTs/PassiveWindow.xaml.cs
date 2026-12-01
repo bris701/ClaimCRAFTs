@@ -593,7 +593,15 @@ public partial class PassiveWindow : Window
             }
 
             MoveDragGhostToCursor();
-            UpdatePointerDrop(type, value, e.GetPosition(CategoryScroll));
+            var position = e.GetPosition(CategoryScroll);
+            // Dragging near the viewport edges scrolls long station lists so a
+            // box can be moved to a slot that was initially off screen.
+            if (position.Y >= 0 && position.Y < 24)
+                CategoryScroll.ScrollToVerticalOffset(Math.Max(0, CategoryScroll.VerticalOffset - 13));
+            else if (position.Y <= CategoryScroll.ActualHeight &&
+                     position.Y > CategoryScroll.ActualHeight - 24)
+                CategoryScroll.ScrollToVerticalOffset(CategoryScroll.VerticalOffset + 13);
+            UpdatePointerDrop(type, value, position);
             e.Handled = true;
         };
         handle.PreviewMouseLeftButtonUp += (_, e) =>
