@@ -7,8 +7,8 @@ using System.Windows.Shapes;
 namespace ClaimCRAFTs.Controls;
 
 /// <summary>
-/// A right-aligned informational label with a bare clickable padlock glyph.
-/// No enclosing square button chrome; the control survives summary updates.
+/// A right-aligned informational label with a small invisible click target
+/// around the padlock glyph; the control survives summary updates.
 /// </summary>
 public sealed class WindowSyncButton : StackPanel
 {
@@ -53,17 +53,23 @@ public sealed class WindowSyncButton : StackPanel
         vector.Children.Add(_body);
         icon.Child = vector;
 
-        // A content-only template removes the button's background rectangle.
+        // A transparent Border still participates in WPF hit-testing, even
+        // inside the empty space between the shackle and lock body. No box is
+        // drawn and the entire compact icon rectangle is clickable.
         var template = new ControlTemplate(typeof(Button));
+        var hitArea = new FrameworkElementFactory(typeof(Border));
+        hitArea.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        hitArea.SetValue(Border.BorderThicknessProperty, new Thickness(0));
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
         presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
-        template.VisualTree = presenter;
+        hitArea.AppendChild(presenter);
+        template.VisualTree = hitArea;
 
         _button = new Button
         {
             Template = template,
-            Width = 18, Height = 23,
+            Width = 18, Height = 19,
             Padding = new Thickness(0),
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
