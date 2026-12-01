@@ -212,8 +212,6 @@ public partial class PassiveWindow : Window
         var ownerNames = _snapshot.Passives.GroupBy(c => c.OwnerId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => ClaimAccess.OwnerName(
                 claim, g.Key, g.First().OwnerName), StringComparer.Ordinal);
-        var allOwners = ownerNames.Select(o => (Id: o.Key, Name: o.Value)).ToArray();
-        var orderedOwners = PassivePresentation.PlayerOrder(preferences, allOwners);
         var byStation = rows.GroupBy(r => r.Station, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
         _timers.Clear();
@@ -240,13 +238,19 @@ public partial class PassiveWindow : Window
                 if (!byStation.TryGetValue(station, out var stationRows) ||
                     stationRows.Length == 0) continue;
                 activeStations.Add(station);
+                var stationOwners = stationRows
+                    .Select(r => r.OwnerId)
+                    .Distinct(StringComparer.Ordinal)
+                    .Select(id => (Id: id, Name: ownerNames.GetValueOrDefault(id, id)));
+                var stationOrder = PassivePresentation.PlayerOrder(
+                    preferences, stationOwners, station);
                 if (!_stationViews.TryGetValue(station, out var view))
                 {
-                    view = BuildCategory(station, stationRows, orderedOwners, ownerNames, preferences);
+                    view = BuildCategory(station, stationRows, stationOrder, ownerNames, preferences);
                     _stationViews.Add(station, view);
                 }
                 else
-                    ReconcileCategory(view, stationRows, orderedOwners, ownerNames, preferences);
+                    ReconcileCategory(view, stationRows, stationOrder, ownerNames, preferences);
                 orderedElements.Add(view.Root);
             }
         }
