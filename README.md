@@ -47,7 +47,7 @@ The [v0.4.0 release](https://github.com/bris701/ClaimCRAFTs/releases/tag/v0.4.0)
 To verify the downloaded executable, extract the ZIP, open PowerShell in that folder, and run:
 
 ```powershell
-Get-FileHash .\\ClaimCRAFTs.exe -Algorithm SHA256
+Get-FileHash .\ClaimCRAFTs.exe -Algorithm SHA256
 ```
 
 Compare the hash against the `ClaimCRAFTs.exe` line in `SHA256SUMS.txt`. A matching hash confirms the downloaded file matches the release reference, but does not guarantee the software is malware-free.
