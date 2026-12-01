@@ -111,8 +111,9 @@ public sealed class CharacterFilterButton : Button
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Background = RowBrush, Foreground = ForegroundBrush,
             BorderThickness = new Thickness(0),
-            Padding = new Thickness(8, 6, 8, 6),
-            Margin = new Thickness(7, 1, 7, 4),
+            Padding = new Thickness(5, 4, 4, 4),
+            Margin = new Thickness(4, 1, 30, 4),
+            Height = 27,
             FontSize = 11.5, Cursor = Cursors.Hand
         };
         panel.Children.Add(all);
@@ -166,7 +167,23 @@ public sealed class CharacterFilterButton : Button
 
         void RefreshResults()
         {
-            all.Content = filters.AllPlayers ? "☑   Show All" : "☐   Show All";
+            // Reuse the exact same slim rounded checkbox as character rows.
+            // Unicode checkboxes here previously bypassed the dark theme.
+            var allInner = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Width = 250
+            };
+            allInner.Children.Add(CheckMark(filters.AllPlayers));
+            allInner.Children.Add(new TextBlock
+            {
+                Text = "Show All", FontSize = 11.5,
+                Foreground = ForegroundBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            all.Content = allInner;
+            all.Background = filters.AllPlayers ? Solid("#223C36") : PanelBrush;
             rows.Children.Clear();
             var term = search.Text.Trim();
             // Favorite characters appear first, with alphabetical ordering
