@@ -470,7 +470,8 @@ public partial class PassiveWindow : Window
         {
             BorderBrush = Solid("#354152"), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6), Background = Solid("#1A202B"),
-            Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0)
+            Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0),
+            Tag = items[0].Station
         };
         var content = new StackPanel();
         card.Child = content;
@@ -561,12 +562,17 @@ public partial class PassiveWindow : Window
             LostMouseCapture -= Lost;
             if (IsMouseCaptured) ReleaseMouseCapture();
 
-            if (!hadDrag) return;
+            if (!hadDrag)
+            {
+                _dragPlayerStation = null;
+                return;
+            }
             // Put the actual control back in its original panel before
             // updating its order. Refresh then snaps it into the saved slot.
             EndDragGhost();
             if (commit) CommitPointerDrop(type, value);
             ClearPointerDrop();
+            _dragPlayerStation = null;
             _dragSessionActive = false;
             FinishDragPreview();
         }
@@ -585,6 +591,15 @@ public partial class PassiveWindow : Window
                 if (Math.Abs(cursor.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
                     Math.Abs(cursor.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
                     return;
+                _dragPlayerStation = type == PlayerDrag
+                    ? previewElement.Tag as string : null;
+                if (type == PlayerDrag &&
+                    (_dragPlayerStation is null ||
+                     !_stationViews.ContainsKey(_dragPlayerStation)))
+                {
+                    End(commit: false);
+                    return;
+                }
                 _dragSessionActive = true;
                 if (!BeginDragGhost(previewElement, grabAtPress))
                 {
