@@ -57,6 +57,12 @@ Get-FileHash .\ClaimCRAFTs.exe -Algorithm SHA256
 
 Compare the hash against the `ClaimCRAFTs.exe` line in `SHA256SUMS.txt`. A matching hash confirms the downloaded file matches the release reference, but does not guarantee the software is malware-free.
 
+### VirusTotal scan
+
+The official **v0.4.0** Windows executable has a public [VirusTotal scan report](https://www.virustotal.com/gui/file/d31e3b5e8d2f23c264e41a880ded1c3f1259916e4f5278df17e1e160c5a3edf7?nocache=1). The report's SHA-256 matches the executable hash published with this release.
+
+VirusTotal aggregates results from multiple security vendors. Results can change after reanalysis, and no antivirus scan can guarantee that software is completely safe.
+
 Previous stable release: [v0.3.4](https://github.com/bris701/ClaimCRAFTs/releases/tag/v0.3.4).
 
 ## Build from source (Windows)
