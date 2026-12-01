@@ -65,8 +65,8 @@ public partial class PassiveWindow
 }
 
 /// <summary>
-/// Clips massive categories to a small, recognizable image. This prevents a
-/// thousand-job station from allocating an enormous drag bitmap.
+/// Scales entire station/player boxes to fit the scroll viewport so the
+/// whole box is visible while preventing enormous bitmap allocations.
 /// </summary>
 internal sealed class DragGhostAdorner : Adorner
 {
@@ -86,7 +86,9 @@ internal sealed class DragGhostAdorner : Adorner
         // bitmaps remain bounded even when a station has hundreds of crafts.
         var sourceWidth = Math.Max(1, source.ActualWidth);
         var sourceHeight = Math.Max(1, source.ActualHeight);
-        var scale = Math.Min(1, Math.Min(850 / sourceWidth, 900 / sourceHeight));
+        var viewportWidth = Math.Max(1, adorned.RenderSize.Width - 10);
+        var viewportHeight = Math.Max(1, adorned.RenderSize.Height - 10);
+        var scale = Math.Min(1, Math.Min(viewportWidth / sourceWidth, viewportHeight / sourceHeight));
         _width = Math.Max(1, sourceWidth * scale);
         _height = Math.Max(1, sourceHeight * scale);
         _anchor = new Point(Math.Clamp(anchor.X * scale, 0, _width - 1),
@@ -135,7 +137,12 @@ internal sealed class DragGhostAdorner : Adorner
 
     public void SetPosition(Point position)
     {
-        _cursor = position;
+        // The entire scaled box stays inside the Passives scroll viewport.
+        var maxX = Math.Max(0, AdornedElement.RenderSize.Width - _width);
+        var maxY = Math.Max(0, AdornedElement.RenderSize.Height - _height);
+        _cursor = new Point(
+            Math.Clamp(position.X - _anchor.X, 0, maxX) + _anchor.X,
+            Math.Clamp(position.Y - _anchor.Y, 0, maxY) + _anchor.Y);
         InvalidateArrange();
     }
 
