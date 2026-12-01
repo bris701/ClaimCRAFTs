@@ -41,6 +41,15 @@ public partial class PassiveWindow
                 _highlightedDrop.BorderBrush = Solid("#54DDEB");
         }
         _pointerDrop = next;
+        if (next is null || source == next.Id) return;
+
+        // Preview the exact reorder while dragging rather than waiting until
+        // release. The dragged live control is represented by its placeholder
+        // in the original panel, so the surrounding cards physically shift.
+        if (type == StationDrag)
+            PreviewStationMove(source, next.Id, next.After);
+        else if (type == PlayerDrag)
+            PreviewPlayerMove(source, next.Id, next.After);
     }
 
     private PointerDrop? FindPointerDrop(string type, string source, Point cursor)
