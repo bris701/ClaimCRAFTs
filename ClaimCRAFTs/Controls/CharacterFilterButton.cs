@@ -34,6 +34,8 @@ public sealed class CharacterFilterButton : Button
     {
         Style = (Style)Application.Current.FindResource("PrimaryButton");
         Height = 27;
+        Width = 238;
+        HorizontalAlignment = HorizontalAlignment.Left;
         Padding = new Thickness(10, 3, 10, 3);
         Margin = new Thickness(0, 0, 5, 0);
         FontSize = 12.5;
@@ -52,6 +54,8 @@ public sealed class CharacterFilterButton : Button
             .Select(g => g.OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).First())
             .OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).ToArray();
         _filters = filters;
+        if (!filters.AllPlayers && (filters.PlayerIds?.Count ?? 0) == 0)
+            filters.AllPlayers = true;
         _favorites = favorites;
         _changed = changed;
         UpdateLabel();
@@ -60,7 +64,7 @@ public sealed class CharacterFilterButton : Button
     private void UpdateLabel()
     {
         Content = _filters is null || _filters.AllPlayers
-            ? "Characters: All ▾"
+            ? "Characters: Show All ▾"
             : $"Characters: {_filters.PlayerIds?.Distinct().Count() ?? 0} ▾";
     }
 
@@ -74,6 +78,11 @@ public sealed class CharacterFilterButton : Button
             return;
         }
         OpenPicker();
+    }
+
+    public void DismissPicker()
+    {
+        if (_popup is { IsOpen: true } popup) popup.IsOpen = false;
     }
 
     private void OpenPicker()
@@ -173,8 +182,8 @@ public sealed class CharacterFilterButton : Button
                 var selected = !filters.AllPlayers && filters.PlayerIds.Contains(id);
                 var isFavorite = _favorites?.Contains(id, StringComparer.Ordinal) == true;
                 var row = new Grid { Margin = new Thickness(4, 0, 4, 1) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var star = new Button
                 {
                     Style = (Style)Application.Current.FindResource("PrimaryButton"),
@@ -192,7 +201,7 @@ public sealed class CharacterFilterButton : Button
                     _dirty = true;
                     RefreshResults();
                 };
-                Grid.SetColumn(star, 0);
+                Grid.SetColumn(star, 1);
                 row.Children.Add(star);
                 var name = new TextBlock
                 {
@@ -206,7 +215,7 @@ public sealed class CharacterFilterButton : Button
                 {
                     Orientation = Orientation.Horizontal,
                     HorizontalAlignment = HorizontalAlignment.Left,
-                    Width = 263
+                    Width = 250
                 };
                 inner.Children.Add(CheckMark(selected));
                 inner.Children.Add(name);
@@ -228,11 +237,12 @@ public sealed class CharacterFilterButton : Button
                         filters.PlayerIds.Clear();
                     }
                     if (!filters.PlayerIds.Remove(id)) filters.PlayerIds.Add(id);
+                    if (filters.PlayerIds.Count == 0) filters.AllPlayers = true;
                     _dirty = true;
                     UpdateLabel();
                     RefreshResults();
                 };
-                Grid.SetColumn(button, 1);
+                Grid.SetColumn(button, 0);
                 row.Children.Add(button);
                 rows.Children.Add(row);
             }
@@ -267,8 +277,28 @@ public sealed class CharacterFilterButton : Button
             StaysOpen = false, AllowsTransparency = true,
             Child = content
         };
+        var host = Window.GetWindow(this);
+        void KeepAnchored(object? _, EventArgs __)
+        {
+            if (!popup.IsOpen) return;
+            // Force WPF's popup HWND to recompute its PlacementTarget position,
+            // including when the window moves between differently scaled monitors.
+            var offset = popup.HorizontalOffset;
+            popup.HorizontalOffset = offset + 0.1;
+            popup.HorizontalOffset = offset;
+        }
+        if (host is not null)
+        {
+            host.LocationChanged += KeepAnchored;
+            host.SizeChanged += KeepAnchored;
+        }
         popup.Closed += (_, _) =>
         {
+            if (host is not null)
+            {
+                host.LocationChanged -= KeepAnchored;
+                host.SizeChanged -= KeepAnchored;
+            }
             _popup = null;
             if (!_dirty) return;
             _dirty = false;
