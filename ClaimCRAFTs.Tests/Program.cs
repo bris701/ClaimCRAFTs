@@ -86,6 +86,18 @@ filter.AllPlayers = false; filter.PlayerIds.Add("44");
 Check(filter.Includes("44", OwnerKind.Member) && !filter.Includes("1", OwnerKind.Member), "Multi-character selection");
 filter.PlayerIds.Add("1");
 Check(filter.Includes("1", OwnerKind.Member), "Select multiple characters");
+var selection = new ViewFilters();
+selection.ToggleCharacter("44");
+Check(!selection.AllPlayers && selection.PlayerIds.SequenceEqual(["44"]),
+    "Selecting the first character exits Show All");
+selection.ToggleCharacter("1");
+selection.ToggleCharacter("44");
+Check(!selection.AllPlayers && selection.PlayerIds.SequenceEqual(["1"]),
+    "Unticking one of several characters keeps the remaining selection");
+selection.ToggleCharacter("1");
+Check(selection.AllPlayers && selection.PlayerIds.Count == 0,
+    "Unticking the last character automatically restores Show All");
+
 var mainBounds = new Rect(100, 100, 400, 400);
 Check(PassiveWindow.NearestDockSide(mainBounds,
     new Rect(508, 120, 350, 330), 30) == PassiveWindow.DockSide.Right,
