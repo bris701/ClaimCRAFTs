@@ -543,6 +543,7 @@ public partial class PassiveWindow : Window
         // Keeping mouse capture inside WPF makes the box itself follow the
         // cursor and allows a deliberate snap on mouse release.
         Point start = default;
+        Point grabAtPress = default;
         bool pressed = false;
         bool dragging = false;
         double originalOpacity = 1;
@@ -569,6 +570,7 @@ public partial class PassiveWindow : Window
             pressed = handle.CaptureMouse();
             if (!pressed) return;
             start = e.GetPosition(this);
+            grabAtPress = e.GetPosition(previewElement);
             e.Handled = true; // Prevent any parent window caption handling.
         };
         handle.MouseMove += (_, e) =>
@@ -588,7 +590,7 @@ public partial class PassiveWindow : Window
                 dragging = true;
                 _dragSessionActive = true;
                 originalOpacity = previewElement.Opacity;
-                BeginDragGhost(previewElement, e.GetPosition(previewElement));
+                BeginDragGhost(previewElement, grabAtPress);
                 if (_dragGhost is not null) previewElement.Opacity = .25;
             }
 
