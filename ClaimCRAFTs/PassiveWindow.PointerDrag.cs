@@ -31,6 +31,11 @@ public partial class PassiveWindow
     private void UpdatePointerDrop(string type, string source, Point cursor)
     {
         var next = FindPointerDrop(type, source, cursor);
+        // Once the other cards have shifted away, the pointer can end up
+        // inside the newly opened slot rather than on a neighboring card.
+        // Keep that slot valid so releasing over the gap actually commits it.
+        if (next is null && _pointerDrop is not null && IsOverDraggedSlot(cursor))
+            next = _pointerDrop;
         if (!ReferenceEquals(next?.Highlight, _highlightedDrop))
         {
             if (_highlightedDrop is not null)
@@ -50,6 +55,19 @@ public partial class PassiveWindow
             PreviewStationMove(source, next.Id, next.After);
         else if (type == PlayerDrag)
             PreviewPlayerMove(source, next.Id, next.After);
+    }
+
+    private bool IsOverDraggedSlot(Point cursor)
+    {
+        if (_dragPlaceholder is null || !_dragPlaceholder.IsVisible) return false;
+        try
+        {
+            var origin = _dragPlaceholder.TranslatePoint(new Point(), CategoryScroll);
+            return new Rect(origin, new Size(
+                _dragPlaceholder.ActualWidth, _dragPlaceholder.ActualHeight))
+                .Contains(cursor);
+        }
+        catch (InvalidOperationException) { return false; }
     }
 
     private PointerDrop? FindPointerDrop(string type, string source, Point cursor)
