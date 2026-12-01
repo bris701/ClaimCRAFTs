@@ -13,6 +13,13 @@ namespace ClaimCRAFTs;
 public partial class PassiveWindow
 {
     internal const double BoxSnapDistance = 56;
+    // The pointer must travel this far beyond its last accepted placement.
+    // Avoids rapid back-and-forth swaps when cards animate under the cursor.
+    internal const double ReorderHysteresis = 30;
+    private const double CenterDeadZone = 15;
+    private const double TargetAffinity = 14;
+    private string? _dragPlayerStation;
+    private Point? _lastAcceptedPreviewPoint;
 
     private sealed record PointerDrop(string Id, bool After, Border Highlight);
     private PointerDrop? _pointerDrop;
@@ -26,16 +33,25 @@ public partial class PassiveWindow
         _highlightedDrop = null;
         _savedHighlightBrush = null;
         _pointerDrop = null;
+        _lastAcceptedPreviewPoint = null;
     }
 
     private void UpdatePointerDrop(string type, string source, Point cursor)
     {
         var next = FindPointerDrop(type, source, cursor);
-        // Once the other cards have shifted away, the pointer can end up
-        // inside the newly opened slot rather than on a neighboring card.
-        // Keep that slot valid so releasing over the gap actually commits it.
-        if (next is null && _pointerDrop is not null && IsOverDraggedSlot(cursor))
+        // The placeholder is already the candidate slot: never retarget
+        // because another box slid across the stationary pointer.
+        if (_pointerDrop is not null && IsOverDraggedSlot(cursor))
             next = _pointerDrop;
+
+        if (next is not null && _pointerDrop is not null &&
+            (next.Id != _pointerDrop.Id || next.After != _pointerDrop.After) &&
+            _lastAcceptedPreviewPoint is Point previous &&
+            CursorTravel(previous, cursor) < ReorderHysteresis)
+        {
+            next = _pointerDrop;
+        }
+        if (next is null) _lastAcceptedPreviewPoint = null;
         if (!ReferenceEquals(next?.Highlight, _highlightedDrop))
         {
             if (_highlightedDrop is not null)
@@ -45,8 +61,12 @@ public partial class PassiveWindow
             if (_highlightedDrop is not null)
                 _highlightedDrop.BorderBrush = Solid("#54DDEB");
         }
+        var changed = next is not null &&
+            (_pointerDrop is null || next.Id != _pointerDrop.Id ||
+             next.After != _pointerDrop.After);
         _pointerDrop = next;
-        if (next is null || source == next.Id) return;
+        if (next is null || source == next.Id || !changed) return;
+        _lastAcceptedPreviewPoint = cursor;
 
         // Preview the exact reorder while dragging rather than waiting until
         // release. The dragged live control is represented by its placeholder
@@ -88,11 +108,19 @@ public partial class PassiveWindow
             catch (InvalidOperationException) { return; }
             var rect = new Rect(origin, new Size(element.ActualWidth, element.ActualHeight));
             var distance = DistanceToBox(rect, cursor);
-            if (distance > nearest) return;
-            nearest = distance;
-            var after = horizontal
-                ? cursor.X >= rect.Left + rect.Width / 2
-                : cursor.Y >= rect.Top + rect.Height / 2;
+            if (distance > BoxSnapDistance) return;
+            // Keep the currently highlighted candidate through slight cursor
+            // movement or another card's easing animation.
+            var rank = distance - (_pointerDrop?.Id == id ? TargetAffinity : 0);
+            if (rank > nearest) return;
+            nearest = rank;
+            var center = horizontal ? rect.Left + rect.Width / 2
+                                    : rect.Top + rect.Height / 2;
+            var coordinate = horizontal ? cursor.X : cursor.Y;
+            var after = _pointerDrop?.Id == id &&
+                        Math.Abs(coordinate - center) < CenterDeadZone
+                ? _pointerDrop.After
+                : coordinate >= center;
             best = new PointerDrop(id, after, border);
         }
 
@@ -107,19 +135,19 @@ public partial class PassiveWindow
                 Consider(station.Name, element, border, horizontal: false);
             }
         }
-        else if (type == PlayerDrag)
+        else if (type == PlayerDrag && _dragPlayerStation is not null &&
+                 _stationViews.TryGetValue(_dragPlayerStation, out var station))
         {
-            foreach (var station in _stationViews.Values)
-            {
-                foreach (var (id, player) in station.Players)
-                {
-                    Consider(id, player.Card, player.Card,
-                        horizontal: CategoryScroll.ViewportWidth >= 450);
-                }
-            }
+            // Never consider player boxes from adjacent categories.
+            foreach (var (id, player) in station.Players)
+                Consider(id, player.Card, player.Card,
+                    horizontal: CategoryScroll.ViewportWidth >= 450);
         }
         return best;
     }
+
+    internal static double CursorTravel(Point from, Point to) =>
+        (to - from).Length;
 
     internal static double DistanceToBox(Rect box, Point cursor)
     {
@@ -135,8 +163,14 @@ public partial class PassiveWindow
         var preferences = _settings.ForClaim(_snapshot.Claim.Id);
         if (type == StationDrag)
             CommitStationMove(preferences.StationOrder, source, target.Id, target.After);
-        else if (type == PlayerDrag)
-            CommitPlayerMove(preferences.PlayerOrder, source, target.Id, target.After,
-                _snapshot.Passives.Select(c => c.OwnerId).Distinct(StringComparer.Ordinal));
+        else if (type == PlayerDrag && _dragPlayerStation is not null)
+        {
+            var station = _dragPlayerStation;
+            var known = _snapshot.Passives
+                .Where(c => PassivePresentation.Station(c) == station)
+                .Select(c => c.OwnerId).Distinct(StringComparer.Ordinal);
+            CommitPlayerMove(preferences.EditablePlayerOrderFor(station),
+                source, target.Id, target.After, known);
+        }
     }
 }
