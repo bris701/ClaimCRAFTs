@@ -15,10 +15,15 @@ ClaimCRAFTs is an independent community project. It is not affiliated with or en
 
 ## Screenshots
 
-| Crafting Overview | Settings |
+| Main crafting overview | Settings |
 |:---:|:---:|
-| <img src="screenshots/overview.png" alt="ClaimCRAFTs crafting overview" width="340"> | <img src="screenshots/settings.png" alt="ClaimCRAFTs settings" width="340"> |
-  
+| <a href="screenshots/overview.webp"><img src="screenshots/overview.webp" alt="ClaimCRAFTs v0.4.0 main window showing public crafts for Burnout Bay" width="340"></a> | <a href="screenshots/settings.webp"><img src="screenshots/settings.webp" alt="ClaimCRAFTs v0.4.0 settings panel showing appearance controls" width="340"></a> |
+
+### Passives Overview
+
+<a href="screenshots/passives.webp"><img src="screenshots/passives.webp" alt="ClaimCRAFTs v0.4.0 Passives Overview with station categories, player cards, completion status and filters" width="1100"></a>
+
+
 ## Features
 
 - **Any claim:** Search for BitCraft claims by name and remember your selection locally.
