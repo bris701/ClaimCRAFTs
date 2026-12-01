@@ -105,6 +105,22 @@ public sealed class ClaimViewPreferences
     public List<string> FavoriteCharacterIds { get; set; } = [];
     public List<string> StationOrder { get; set; } = [];
     public List<string> CollapsedPassiveCategories { get; set; } = [];
+
+    /// <summary>
+    /// Restore the standard order of passive stations and their player cards.
+    /// Keep favorites, visibility filters, geometry and docking untouched.
+    /// </summary>
+    public void ResetPassiveLayout()
+    {
+        StationOrder ??= [];
+        PlayerOrder ??= [];
+        StationPlayerOrders ??= new(StringComparer.Ordinal);
+        CollapsedPassiveCategories ??= [];
+        StationOrder.Clear();
+        PlayerOrder.Clear();
+        StationPlayerOrders.Clear();
+        CollapsedPassiveCategories.Clear();
+    }
 }
 
 public static class SettingsStore
