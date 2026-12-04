@@ -53,6 +53,22 @@
                                        HorizontalAlignment="Center" Margin="0,-2,0,0"
                                        IsHitTestVisible="False"/>
                         </Button>
+                        <Button x:Name="WorkspaceButton" Width="24" Height="24" Margin="0,0,3,0"
+                                ToolTip="Fill Workspace" Click="FillWorkspace_Click" Cursor="Hand"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Button.Template>
+                <ControlTemplate TargetType="{x:Type Button}">
+                  <Border Background="Transparent">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                </ControlTemplate>
+              </Button.Template>
+                            <TextBlock x:Name="WorkspaceGlyph" Text="⛶" FontFamily="Segoe UI Symbol"
+                                       FontSize="18" Foreground="#B8CCD7" IsHitTestVisible="False"/>
+                        </Button>
+                        <ContentControl x:Name="DockLockHost" Focusable="False"
+                                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                        VerticalAlignment="Center" Margin="0,0,3,0"/>
                         <Button Style="{StaticResource CloseTitleButton}"
                                 ToolTip="Hide passive window" Click="HideButton_Click"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">

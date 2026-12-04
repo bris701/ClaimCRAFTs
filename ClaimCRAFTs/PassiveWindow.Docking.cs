@@ -21,7 +21,11 @@ public partial class PassiveWindow
         _main.LocationChanged += (_, _) => FollowMainIfDocked();
         _main.SizeChanged += (_, _) => FollowMainIfDocked();
         _main.StateChanged += (_, _) => FollowMainIfDocked();
-        LocationChanged += (_, _) => CaptureNormalPlacement();
+        LocationChanged += (_, _) =>
+        {
+            if (_dockLocked) FollowMainIfDocked();
+            CaptureNormalPlacement();
+        };
         SizeChanged += (_, _) =>
         {
             FollowMainIfDocked();
@@ -113,12 +117,14 @@ public partial class PassiveWindow
         }
         // Old settings may contain an automatically inferred side. They remain
         // detached unless a confirmed docking relationship was explicitly saved.
+        _dockLocked = _settings.PassiveDockLocked && _dockConfirmed;
+        _dockLockButton?.SetLocked(_dockLocked);
         CaptureNormalPlacement();
     }
 
     private void FollowMainIfDocked()
     {
-        if (!_initialPlacementDone || _movingFromMain || _draggingWindow ||
+        if (_workspaceFilled || _applyingWorkspace || !_initialPlacementDone || _movingFromMain || _draggingWindow ||
             !_dockConfirmed || _dockSide == DockSide.None || WindowState != WindowState.Normal ||
             _main.WindowState != WindowState.Normal) return;
         var main = MainNormalBounds();
@@ -167,6 +173,7 @@ public partial class PassiveWindow
 
     private void DragWindowWithMagnet()
     {
+        if (_dockLocked || _workspaceFilled) return;
         _draggingWindow = true;
         // A window dragged away from Main is free immediately; it can only
         // reattach through a fresh successful snap on release.

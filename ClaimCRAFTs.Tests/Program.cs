@@ -10,6 +10,41 @@ void Check(bool value, string name)
     if (!value) failures.Add(name);
 }
 
+// v0.4.1: local, case-insensitive partial matching and workspace geometry.
+Check(CraftSearch.Matches("mini", "Luminite Ore", "Someone"), "Quick-Search matches interior item substring");
+Check(CraftSearch.Matches("  FERT ", "Fine Fertilizer", "Someone"), "Quick-Search trims and ignores case");
+Check(CraftSearch.Matches("haz", "Fine Plank", "Hazard"), "Quick-Search matches character names");
+Check(CraftSearch.Matches("", null, null) && !CraftSearch.Matches("absent", "Plank", "Hazard"),
+    "Empty query restores all rows and nonmatches are excluded");
+var workArea = new Rect(-1920, 0, 1920, 1040);
+var currentMain = new Rect(-1800, 50, 435, 690);
+Check(PassiveWindow.TryWorkspaceLayout(workArea, currentMain, 350, 365, 320, 330,
+        PassiveWindow.DockSide.Right, out var workspaceMain, out var workspacePassive, out var workspaceSide)
+      && workspaceMain == new Rect(-1920, 0, 435, 1040)
+      && workspacePassive == new Rect(-1485, 0, 1485, 1040)
+      && workspaceSide == PassiveWindow.DockSide.Right,
+    "Fill Workspace uses negative monitor origin and taskbar-safe work area");
+Check(PassiveWindow.TryWorkspaceLayout(workArea, currentMain, 350, 365, 320, 330,
+        PassiveWindow.DockSide.Left, out workspaceMain, out workspacePassive, out workspaceSide)
+      && workspacePassive.Right == workspaceMain.Left && workspaceMain.Right == workArea.Right,
+    "Fill Workspace preserves left-side docking");
+Check(PassiveWindow.TryWorkspaceLayout(new Rect(0, 0, 600, 900), currentMain, 350, 365, 320, 330,
+        PassiveWindow.DockSide.Right, out workspaceMain, out workspacePassive, out workspaceSide)
+      && workspaceSide == PassiveWindow.DockSide.Bottom && workspaceMain.Bottom == workspacePassive.Top,
+    "Narrow monitors fall back to stacked workspace");
+Check(!PassiveWindow.TryWorkspaceLayout(new Rect(0, 0, 400, 500), currentMain, 350, 365, 320, 330,
+        PassiveWindow.DockSide.Right, out _, out _, out _),
+    "Insufficient workspace leaves normal layout intact");
+Check(PassiveWindow.TryAdjacentDock(new Rect(0, 0, 1920, 1040),
+        new Rect(0, 20, 435, 690), new Rect(850, 50, 615, 690), 320, 330,
+        out var adjacentSide, out var adjacentBounds)
+      && adjacentSide == PassiveWindow.DockSide.Right && adjacentBounds.Left == 435,
+    "Locking a detached window chooses an available adjacent edge");
+var dockSettings = JsonSerializer.Deserialize<UserSettings>(
+    JsonSerializer.Serialize(new UserSettings { PassiveDockConfirmed = true, PassiveDockLocked = true }))!;
+Check(dockSettings.PassiveDockLocked && dockSettings.PassiveDockConfirmed,
+    "Explicit docking lock persists across settings serialization");
+
 PassiveCraft Craft(string id, string name, string owner, string status, string building,
     int recipeId = 7, double? duration = 1800, DateTimeOffset? started = null) =>
     new(id, building, name, [], owner, owner, recipeId, "Smelt", "Emarium Ingot",

@@ -8,6 +8,7 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        WindowIcon.SetApplicationIdentity();
         base.OnStartup(e);
 
         // Report unexpected UI exceptions instead of letting a WinExe

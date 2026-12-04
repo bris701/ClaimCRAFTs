@@ -43,6 +43,18 @@ public partial class PassiveWindow : Window
     private bool _dragSessionActive;
     private string? _passiveSummaryClaimId;
     private CharacterFilterButton? _passivePicker;
+    private QuickSearchBox? _passiveSearch;
+    private string _passiveQuery = "";
+
+    public void ResetQuickSearch()
+    {
+        _passiveQuery = "";
+        _passiveSearch?.Reset();
+    }
+
+    private bool MatchesPassiveSearch(PassiveCraft craft) =>
+        _snapshot is not null && CraftSearch.Matches(_passiveQuery, craft.ProductName,
+            ClaimAccess.OwnerName(_snapshot.Claim, craft.OwnerId, craft.OwnerName));
     private readonly Dictionary<OwnerKind, Button> _passiveLegend = new();
 
     public PassiveWindow(MainWindow main, UserSettings settings)
@@ -52,6 +64,7 @@ public partial class PassiveWindow : Window
         _settings = settings;
         Topmost = main.Topmost;
         InitializeMagnet();
+        InitializeWorkspaceControls();
         SourceInitialized += (_, _) => { RestorePlacement(); EnsureInitialPlacement(); };
         IsVisibleChanged += (_, _) =>
         {
@@ -128,6 +141,7 @@ public partial class PassiveWindow : Window
 
     public void CloseForShutdown()
     {
+        RestoreWorkspaceForShutdown();
         _shutdown = true;
         SavePlacement();
         Close();
@@ -135,6 +149,7 @@ public partial class PassiveWindow : Window
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        RestoreWorkspaceForShutdown();
         SavePlacement();
         if (!_shutdown)
         {
@@ -193,6 +208,7 @@ public partial class PassiveWindow : Window
             {
                 _passivePicker?.DismissPicker();
                 _passivePicker = null;
+                _passiveSearch = null;
                 _passiveSummaryClaimId = null;
                 _passiveLegend.Clear();
                 SummaryHost.Content = null;
@@ -212,14 +228,19 @@ public partial class PassiveWindow : Window
         HeaderLabel.Text = "Passives Overview";
         var preferences = _settings.ForClaim(claim.Id);
         var filters = preferences.Passive;
-        var visible = _snapshot.Passives
+        var candidates = _snapshot.Passives.Where(MatchesPassiveSearch).ToArray();
+        var visible = candidates
             .Where(c => filters.Includes(c.OwnerId, ClaimAccess.Classify(claim, c.OwnerId)))
             .ToArray();
 
         // The small pinned summary is stable during live updates. Updating its
         // TextBlocks avoids the empty-frame flash of recreating the whole header.
-        if (completeRebuild) BuildSummary(claim, visible, preferences);
-        else RefreshSummaryCounts(visible);
+        if (completeRebuild) BuildSummary(claim, visible, preferences, candidates);
+        else
+        {
+            RefreshSummaryCounts(visible);
+            RefreshPassiveLegend(claim, preferences, candidates);
+        }
 
         var rows = PassivePresentation.Rows(visible);
         var ownerNames = _snapshot.Passives.GroupBy(c => c.OwnerId, StringComparer.Ordinal)
@@ -287,8 +308,21 @@ public partial class PassiveWindow : Window
         else TickTimers();
     }
 
+    private void RefreshPassiveLegend(ClaimDetails claim, ClaimViewPreferences preferences,
+        IReadOnlyList<PassiveCraft> candidates)
+    {
+        foreach (var kind in new[] { OwnerKind.Member, OwnerKind.NoPermissions, OwnerKind.NonMember })
+        {
+            if (!_passiveLegend.TryGetValue(kind, out var button)) continue;
+            var count = ClaimAccess.PassiveOwnerCount(claim, candidates, preferences.Passive, kind);
+            var label = kind switch { OwnerKind.Member => "Members", OwnerKind.NoPermissions => "No-Perms", _ => "Visitors" };
+            button.Content = $"{label} {count}";
+            button.Opacity = _main.GetMembershipVisibility(kind, passive: true) ? 1 : .40;
+        }
+    }
+
     private void BuildSummary(ClaimDetails claim, IReadOnlyList<PassiveCraft> visible,
-        ClaimViewPreferences preferences)
+        ClaimViewPreferences preferences, IReadOnlyList<PassiveCraft> candidates)
     {
         if (_passiveSummaryClaimId == claim.Id && SummaryHost.Content is Border)
         {
@@ -297,7 +331,7 @@ public partial class PassiveWindow : Window
             {
                 if (!_passiveLegend.TryGetValue(kind, out var button)) continue;
                 var count = ClaimAccess.PassiveOwnerCount(
-                    claim, _snapshot!.Passives, preferences.Passive, kind);
+                    claim, candidates, preferences.Passive, kind);
                 var enabled = kind switch
                 {
                     OwnerKind.Member => preferences.Passive.Members,
@@ -349,7 +383,7 @@ public partial class PassiveWindow : Window
             };
             // The legend counts unique characters, not their thousands of passive jobs.
             var count = ClaimAccess.PassiveOwnerCount(
-                claim, _snapshot!.Passives, preferences.Passive, kind);
+                claim, candidates, preferences.Passive, kind);
             var (name, color) = kind switch
             {
                 OwnerKind.Member => ("Members", "#1F7046"),
@@ -383,6 +417,13 @@ public partial class PassiveWindow : Window
         _passivePicker = picker;
         controls.Children.Add(picker);
         stack.Children.Add(controls);
+        _passiveSearch = new QuickSearchBox(_passiveQuery, query =>
+        {
+            _passiveQuery = query;
+            _snapshotDirty = true;
+            Render(force: true);
+        }) { Width = picker.Width, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 3, 0, 0) };
+        stack.Children.Add(_passiveSearch);
         stack.Children.Add(new Border
         {
             Height = 1, Background = Solid("#354152"), Margin = new Thickness(0, 5, 0, 5)
@@ -821,7 +862,8 @@ public partial class PassiveWindow : Window
     // custom-chrome window is minimizing. Only ever record normal geometry.
     private void CaptureNormalPlacement()
     {
-        if (!_initialPlacementDone || WindowState != WindowState.Normal || _shutdown) return;
+        if (!_initialPlacementDone || WindowState != WindowState.Normal || _shutdown ||
+            _workspaceFilled || _applyingWorkspace) return;
         var width = ActualWidth > 0 ? ActualWidth : Width;
         var height = ActualHeight > 0 ? ActualHeight : Height;
         var bounds = new Rect(Left, Top, width, height);
@@ -835,7 +877,7 @@ public partial class PassiveWindow : Window
 
     private void PersistNormalBounds()
     {
-        if (!ValidPassiveRect(_lastNormalBounds)) return;
+        if (_workspaceFilled || _applyingWorkspace || !ValidPassiveRect(_lastNormalBounds)) return;
         var b = _lastNormalBounds;
         var side = _dockSide.ToString();
         if (_settings.PassiveWindowLeft == b.Left &&
@@ -843,7 +885,8 @@ public partial class PassiveWindow : Window
             _settings.PassiveWindowWidth == b.Width &&
             _settings.PassiveWindowHeight == b.Height &&
             _settings.PassiveDockSide == side &&
-            _settings.PassiveDockConfirmed == _dockConfirmed) return;
+            _settings.PassiveDockConfirmed == _dockConfirmed &&
+            _settings.PassiveDockLocked == _dockLocked) return;
 
         _settings.PassiveWindowLeft = b.Left;
         _settings.PassiveWindowTop = b.Top;
@@ -851,6 +894,7 @@ public partial class PassiveWindow : Window
         _settings.PassiveWindowHeight = b.Height;
         _settings.PassiveDockSide = side;
         _settings.PassiveDockConfirmed = _dockConfirmed;
+        _settings.PassiveDockLocked = _dockLocked;
         _main.OnFilterPreferencesChanged(saveOnly: true);
     }
 
@@ -955,7 +999,7 @@ public partial class PassiveWindow : Window
     }
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (sender is not Thumb grip || grip.Tag is not string edge) return;
+        if (_workspaceFilled || sender is not Thumb grip || grip.Tag is not string edge) return;
         var left = edge is "Left" or "TL" or "BL";
         var right = edge is "Right" or "TR" or "BR";
         var top = edge is "Top" or "TL" or "TR";
@@ -972,5 +1016,6 @@ public partial class PassiveWindow : Window
             Height -= delta; Top += delta;
         }
         if (bottom) Height = Math.Max(MinHeight, Height + e.VerticalChange);
+        if (_dockLocked) FollowMainIfDocked();
     }
 }

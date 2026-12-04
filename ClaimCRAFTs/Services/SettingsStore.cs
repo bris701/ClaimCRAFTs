@@ -26,6 +26,7 @@ public sealed class UserSettings
     // Only explicit user snapping counts as docking. Old inferred side values
     // must not lock independent windows together after an upgrade.
     public bool PassiveDockConfirmed { get; set; }
+    public bool PassiveDockLocked { get; set; }
     public bool SyncMembershipFilters { get; set; } = true;
     public List<SavedClaim> Favorites { get; set; } = [];
     public Dictionary<string, ClaimViewPreferences> ClaimViews { get; set; } = new(StringComparer.Ordinal);

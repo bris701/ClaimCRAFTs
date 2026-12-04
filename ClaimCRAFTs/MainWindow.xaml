@@ -19,11 +19,29 @@
               MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
         <Grid Margin="9,0,5,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock x:Name="WindowTitle" Text="ClaimCRAFTs v0.3.4" Foreground="#F2F5F9"
+          <TextBlock x:Name="WindowTitle" Text="ClaimCRAFTs v0.4.1" Foreground="#F2F5F9"
                      FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
           <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="PinButton" Content="📌" Style="{StaticResource TitleButton}"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Toggle always on top" Click="PinButton_Click" />
+            <Button x:Name="SyncTitleButton" Width="26" Height="26" Cursor="Hand"
+                    ToolTip="Sync Main and Passive windows filtering" Click="SyncTitleButton_Click"
+                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
+              <Button.Template>
+                <ControlTemplate TargetType="{x:Type Button}">
+                  <Border Background="Transparent">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                </ControlTemplate>
+              </Button.Template>
+              <Viewbox Width="17" Height="17" IsHitTestVisible="False">
+                <Canvas Width="24" Height="24">
+                  <Path x:Name="SyncArrows" Data="M 3,10 A 9,9 0 0 1 19,5 L 21,8 M 21,2 L 21,8 L 15,8 M 21,14 A 9,9 0 0 1 5,19 L 3,16 M 3,22 L 3,16 L 9,16"
+                        Stroke="#8996A4" StrokeThickness="2.1" StrokeStartLineCap="Round"
+                        StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                </Canvas>
+              </Viewbox>
+            </Button>
             <Button Content="⚙" Style="{StaticResource TitleButton}"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Claim and appearance settings" Click="SettingsButton_Click" />
             <Button Content="—" Style="{StaticResource TitleButton}"

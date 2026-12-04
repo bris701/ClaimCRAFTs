@@ -20,7 +20,17 @@ public partial class MainWindow
     private Button? _mainSummaryNoPerms;
     private Button? _mainSummaryVisitors;
     private CharacterFilterButton? _mainCharacterPicker;
-    private WindowSyncButton? _mainSyncButton;
+    private QuickSearchBox? _mainSearch;
+    private string _mainQuery = "";
+
+    private bool MatchesMainSearch(CraftProject craft) =>
+        CraftSearch.Matches(_mainQuery, CraftDisplayName(craft), OwnerName(craft));
+
+    private void UpdateSyncIcon() =>
+        SyncArrows.Stroke = Brush(_settings.SyncMembershipFilters ? "#E8C968" : "#8996A4");
+
+    private void SyncTitleButton_Click(object sender, RoutedEventArgs e) =>
+        SetMembershipSync(!_settings.SyncMembershipFilters);
 
     internal void OnFilterPreferencesChanged(bool saveOnly = false)
     {
@@ -37,7 +47,8 @@ public partial class MainWindow
     private bool IsActiveVisible(CraftProject craft) =>
         _snapshot is not null &&
         _settings.ForClaim(_snapshot.Claim.Id).Main.Includes(
-            craft.OwnerId, ClaimAccess.Classify(_snapshot.Claim, craft.OwnerId));
+            craft.OwnerId, ClaimAccess.Classify(_snapshot.Claim, craft.OwnerId)) &&
+        MatchesMainSearch(craft);
 
     internal bool GetMembershipVisibility(OwnerKind kind, bool passive)
     {
@@ -75,6 +86,7 @@ public partial class MainWindow
     internal void SetMembershipSync(bool enabled)
     {
         _settings.SyncMembershipFilters = enabled;
+        UpdateSyncIcon();
         if (enabled && _selectedClaimId is not null)
         {
             var filters = _settings.ForClaim(_selectedClaimId);
@@ -104,22 +116,26 @@ public partial class MainWindow
 
     private UIElement MainFilterControls()
     {
-        // The character selector lives on its own row, while Sync windows
-        // belongs beside the membership legend above it.
-        var picker = new CharacterFilterButton();
-        _mainCharacterPicker = picker;
-        if (_snapshot is not null)
+        var grid = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var picker = new CharacterFilterButton
         {
-            var prefs = _settings.ForClaim(_snapshot.Claim.Id);
-            picker.Configure(
-                _snapshot.Projects.Select(c => (c.OwnerId, OwnerName(c)))
-                    .Concat(_snapshot.Claim.Members.Values.Select(member => (member.Id, member.Name))),
-                prefs.Main,
-                () => OnFilterPreferencesChanged(),
-                prefs.FavoriteCharacterIds);
-        }
-        picker.Margin = new Thickness(0, 3, 0, 0);
-        return picker;
+            Width = double.NaN, MinWidth = 0, FontSize = 11,
+            Margin = new Thickness(0), Padding = new Thickness(4, 3, 4, 3),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        _mainCharacterPicker = picker;
+        grid.Children.Add(picker);
+        _mainSearch = new QuickSearchBox(_mainQuery, query =>
+        {
+            _mainQuery = query;
+            RenderOverview();
+        });
+        Grid.SetColumn(_mainSearch, 2);
+        grid.Children.Add(_mainSearch);
+        return grid;
     }
 
     private void PassivesButton_Click(object sender, RoutedEventArgs e)
