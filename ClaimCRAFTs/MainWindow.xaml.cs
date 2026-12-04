@@ -71,7 +71,7 @@ public partial class MainWindow : Window
             new Uri("pack://application:,,,/Assets/claimcrafts.ico", UriKind.Absolute));
         // Restore after the native window is initialized, when DPI information is available.
         SourceInitialized += (_, _) => RestoreWindowPlacement();
-        WindowTitle.Text = $"ClaimCRAFTs v{typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.3.4"}";
+        WindowTitle.Text = $"ClaimCRAFTs v{typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.4.1"}";
         Topmost = _settings.AlwaysOnTop;
         UpdatePinButton();
         UpdateSyncIcon();
@@ -920,7 +920,7 @@ public partial class MainWindow : Window
     {
         // RestoreBounds retains the normal size/position when the window is minimized.
         var bounds = WindowState == WindowState.Normal
-            ? new Rect(Left, Top, ActualWidth, ActualHeight)
+            ? new Rect(Left, Top, Width, Height)
             : RestoreBounds;
         if (!ValidWindowBounds(bounds)) return;
 

@@ -864,8 +864,10 @@ public partial class PassiveWindow : Window
     {
         if (!_initialPlacementDone || WindowState != WindowState.Normal || _shutdown ||
             _workspaceFilled || _applyingWorkspace) return;
-        var width = ActualWidth > 0 ? ActualWidth : Width;
-        var height = ActualHeight > 0 ? ActualHeight : Height;
+        // Explicit WPF Width/Height are already current during a resize;
+        // ActualWidth/ActualHeight can still be from the previous layout pass.
+        var width = Width;
+        var height = Height;
         var bounds = new Rect(Left, Top, width, height);
         if (!ValidPassiveRect(bounds)) return;
         var desktop = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
@@ -999,11 +1001,20 @@ public partial class PassiveWindow : Window
     }
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (_workspaceFilled || sender is not Thumb grip || grip.Tag is not string edge) return;
+        if (_workspaceFilled || _applyingWorkspace || sender is not Thumb grip || grip.Tag is not string edge) return;
         var left = edge is "Left" or "TL" or "BL";
         var right = edge is "Right" or "TR" or "BR";
         var top = edge is "Top" or "TL" or "TR";
         var bottom = edge is "Bottom" or "BL" or "BR";
+        // When locked, resize from the free edges only: the edge adjoining
+        // Main must not move away from its anchor.
+        if (_dockLocked)
+        {
+            if (_dockSide == DockSide.Right) left = false;
+            if (_dockSide == DockSide.Left) right = false;
+            if (_dockSide == DockSide.Bottom) top = false;
+            if (_dockSide == DockSide.Top) bottom = false;
+        }
         if (left)
         {
             var delta = Math.Min(e.HorizontalChange, Width - MinWidth);

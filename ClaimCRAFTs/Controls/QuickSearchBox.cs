@@ -36,12 +36,15 @@ public sealed class QuickSearchBox : Grid
         Children.Add(_input);
         Children.Add(_placeholder);
         void UpdateHint() => _placeholder.Visibility =
-            _input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _input.Text.Length == 0 && !_input.IsKeyboardFocusWithin
+                ? Visibility.Visible : Visibility.Collapsed;
         _delay.Tick += (_, _) =>
         {
             _delay.Stop();
             if (IsLoaded) changed(_input.Text);
         };
+        _input.GotKeyboardFocus += (_, _) => UpdateHint();
+        _input.LostKeyboardFocus += (_, _) => UpdateHint();
         _input.TextChanged += (_, _) =>
         {
             UpdateHint();

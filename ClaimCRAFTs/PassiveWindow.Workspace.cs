@@ -250,6 +250,8 @@ public partial class PassiveWindow
             _workspaceFilled = false;
         }
         finally { _applyingWorkspace = false; }
+        // Save the restored normal rectangle, never the temporary full-height
+        // rectangle from the previous layout pass.
         CaptureNormalPlacement();
         QueueCardResize();
     }
