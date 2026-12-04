@@ -20,15 +20,20 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class ClaimIconCheck {
-    [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
-    public static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint count);
+    [DllImport("shell32.dll", EntryPoint="ExtractIconExW", ExactSpelling=true, CharSet=CharSet.Unicode, SetLastError=true)]
+    public static extern uint ExtractIconEx(string file, int index, [Out] IntPtr[] large, [Out] IntPtr[] small, uint count);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
 }
 '@
 $large = [IntPtr[]]::new(1); $small = [IntPtr[]]::new(1)
 try {
-    $count = [ClaimIconCheck]::ExtractIconEx($exe, 0, $large, $small, 1)
-    if ($count -ne 1 -or $large[0] -eq [IntPtr]::Zero -or $small[0] -eq [IntPtr]::Zero) {
+    $groups = [ClaimIconCheck]::ExtractIconEx($exe, -1, $null, $null, 0)
+    $bigCount = [ClaimIconCheck]::ExtractIconEx($exe, 0, $large, $null, 1)
+    $smallCount = [ClaimIconCheck]::ExtractIconEx($exe, 0, $null, $small, 1)
+    Write-Host "Embedded icon groups: $groups; large: $bigCount ($($large[0])); small: $smallCount ($($small[0]))"
+    if ($groups -lt 1 -or $groups -eq [uint32]::MaxValue -or
+        $bigCount -ne 1 -or $smallCount -ne 1 -or
+        $large[0] -eq [IntPtr]::Zero -or $small[0] -eq [IntPtr]::Zero) {
         throw 'Published executable does not contain usable large and small icons.'
     }
 } finally {
