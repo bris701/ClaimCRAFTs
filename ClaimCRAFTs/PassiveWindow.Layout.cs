@@ -82,6 +82,7 @@ public partial class PassiveWindow
             {
                 var timerStart = _timers.Count;
                 var card = BuildPlayerCard(id, ownerName, items, ownerOrder, prefs);
+                if (previous is not null) RestoreCardScroll(previous.Card, card);
                 cell = new PlayerView(card, signature,
                     _timers.Skip(timerStart).ToArray());
             }

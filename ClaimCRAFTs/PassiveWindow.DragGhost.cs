@@ -57,6 +57,7 @@ public partial class PassiveWindow
         _dragPlaceholder = new Border
         {
             Width = width, Height = height, Margin = element.Margin,
+            VerticalAlignment = element.VerticalAlignment,
             CornerRadius = new CornerRadius(5),
             BorderThickness = new Thickness(1),
             BorderBrush = new SolidColorBrush(Color.FromRgb(84, 221, 235)),

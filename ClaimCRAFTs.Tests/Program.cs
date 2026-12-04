@@ -290,6 +290,39 @@ Check(passives[1].FinishesAt is null, "Queued has no calculated start or finish"
 Check(passives[2].FinishesAt is null, "Complete doesn't get a future countdown");
 Check(ApiClient.ParseCrafts(doc.RootElement).Count == 1, "Active parser unchanged");
 
+// Compact passive cards: logical rows, whole-line resizing and scoped persistence.
+Check(PassiveCardSizing.VisibleRows(1, 5) == 1 &&
+      PassiveCardSizing.VisibleRows(4, 5) == 4 &&
+      PassiveCardSizing.VisibleRows(17, 5) == 5,
+    "Default card height fits small cards and caps long cards at five rows");
+Check(PassiveCardSizing.VisibleRows(3, 10) == 3 &&
+      PassiveCardSizing.VisibleRows(17, 10) == 10,
+    "Card preference survives temporary reductions in available rows");
+Check(PassiveCardSizing.SnapRows(5, 8, 17) == 5 &&
+      PassiveCardSizing.SnapRows(5, 18, 17) == 6 &&
+      PassiveCardSizing.SnapRows(5, -36, 17) == 3 &&
+      PassiveCardSizing.SnapRows(5, -1000, 17) == 1 &&
+      PassiveCardSizing.SnapRows(5, 1000, 17) == 17,
+    "Card resize snaps to a whole row and respects contents");
+var heightSettings = new UserSettings();
+heightSettings.ForClaim("55").SetPreferredPassiveRows("Smelters", "44", 9);
+heightSettings.ForClaim("55").SetPreferredPassiveRows("Kilns", "44", 2);
+heightSettings.ForClaim("55").SetPreferredPassiveRows("Smelters", "45", 7);
+heightSettings.ForClaim("55").FavoriteCharacterIds.Add("44");
+var heightRoundTrip = JsonSerializer.Deserialize<UserSettings>(
+    JsonSerializer.Serialize(heightSettings))!;
+var heightPrefs = heightRoundTrip.ForClaim("55");
+Check(heightPrefs.PreferredPassiveRows("Smelters", "44") == 9 &&
+      heightPrefs.PreferredPassiveRows("Kilns", "44") == 2 &&
+      heightPrefs.PreferredPassiveRows("Smelters", "45") == 7 &&
+      heightRoundTrip.ForClaim("66").PreferredPassiveRows("Smelters", "44") == 5,
+    "Card heights persist separately per claim, station and player");
+heightPrefs.ResetPassiveLayout();
+Check(heightPrefs.PreferredPassiveRows("Smelters", "44") == 5 &&
+      heightPrefs.PreferredPassiveRows("Kilns", "44") == 5 &&
+      heightPrefs.FavoriteCharacterIds.Contains("44"),
+    "Layout reset restores card heights without changing favorites");
+
 if (failures.Count == 0)
 {
     Console.WriteLine("All passive crafting and preference checks passed.");

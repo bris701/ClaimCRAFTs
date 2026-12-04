@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Shell;
 using ClaimCRAFTs.Controls;
 
 namespace ClaimCRAFTs;
@@ -10,17 +9,8 @@ namespace ClaimCRAFTs;
 public partial class PassiveWindow
 {
     private bool _dockLocked;
-    private bool _workspaceFilled;
     private bool _applyingWorkspace;
     private WindowSyncButton? _dockLockButton;
-    private Rect _workspaceSavedMain;
-    private Rect _workspaceSavedPassive;
-    private DockSide _workspaceSavedSide;
-    private bool _workspaceSavedConfirmed;
-    private WindowChrome? _savedMainChrome;
-    private WindowChrome? _savedPassiveChrome;
-
-    internal bool IsWorkspaceFilled => _workspaceFilled || _applyingWorkspace;
 
     private void InitializeWorkspaceControls()
     {
@@ -30,7 +20,7 @@ public partial class PassiveWindow
 
     private void SetDockLocked(bool locked)
     {
-        if (_workspaceFilled || _applyingWorkspace || _dragSessionActive) return;
+        if (_applyingWorkspace || _dragSessionActive || _cardResizeActive) return;
         if (locked && (!_dockConfirmed || _dockSide == DockSide.None))
         {
             if (!TryDockDetached())
@@ -176,12 +166,7 @@ public partial class PassiveWindow
 
     private void FillWorkspace_Click(object sender, RoutedEventArgs e)
     {
-        if (_dragSessionActive || _applyingWorkspace) return;
-        if (_workspaceFilled)
-        {
-            RestoreWorkspaceForShutdown();
-            return;
-        }
+        if (_dragSessionActive || _cardResizeActive || _applyingWorkspace) return;
         if (!TryGetMainWorkArea(out var work)) return;
         var main = ExplicitBounds(_main);
         var passive = ExplicitBounds(this);
@@ -195,64 +180,22 @@ public partial class PassiveWindow
             return;
         }
 
-        _workspaceSavedMain = main;
-        _workspaceSavedPassive = passive;
-        _workspaceSavedSide = _dockSide;
-        _workspaceSavedConfirmed = _dockConfirmed;
-        _workspaceFilled = true;
+        // A one-shot arrangement, not a special window mode. Suppress
+        // geometry events only while applying the two rectangles.
+        // Leave the existing lock state and standard window chrome untouched.
         _applyingWorkspace = true;
         try
         {
-            _savedMainChrome = WindowChrome.GetWindowChrome(_main);
-            _savedPassiveChrome = WindowChrome.GetWindowChrome(this);
-            SetWorkspaceChrome(_main, _savedMainChrome);
-            SetWorkspaceChrome(this, _savedPassiveChrome);
             _dockSide = side;
             _dockConfirmed = true;
             ApplyBounds(_main, m);
             ApplyBounds(this, p);
-            WorkspaceGlyph.Foreground = new SolidColorBrush(Color.FromRgb(232, 201, 104));
-            WorkspaceButton.ToolTip = "Restore Workspace";
-            DockLockHost.IsEnabled = false;
         }
         finally { _applyingWorkspace = false; }
-        QueueCardResize();
-    }
 
-    private static void SetWorkspaceChrome(Window window, WindowChrome? original)
-    {
-        if (original is null) return;
-        var chrome = (WindowChrome)original.Clone();
-        chrome.CaptionHeight = 0;
-        chrome.ResizeBorderThickness = new Thickness(0);
-        WindowChrome.SetWindowChrome(window, chrome);
-    }
-
-    // The full-workspace geometry is transient. Closing/hiding Passives or
-    // exiting the application returns to the saved normal arrangement.
-    internal void RestoreWorkspaceForShutdown()
-    {
-        if (!_workspaceFilled || _applyingWorkspace) return;
-        _applyingWorkspace = true;
-        try
-        {
-            _dockSide = _workspaceSavedSide;
-            _dockConfirmed = _workspaceSavedConfirmed;
-            ApplyBounds(_main, _workspaceSavedMain);
-            ApplyBounds(this, _workspaceSavedPassive);
-            WindowChrome.SetWindowChrome(_main, _savedMainChrome);
-            WindowChrome.SetWindowChrome(this, _savedPassiveChrome);
-            _savedMainChrome = null;
-            _savedPassiveChrome = null;
-            WorkspaceGlyph.Foreground = new SolidColorBrush(Color.FromRgb(184, 204, 215));
-            WorkspaceButton.ToolTip = "Fill Workspace";
-            DockLockHost.IsEnabled = true;
-            _workspaceFilled = false;
-        }
-        finally { _applyingWorkspace = false; }
-        // Save the restored normal rectangle, never the temporary full-height
-        // rectangle from the previous layout pass.
-        CaptureNormalPlacement();
+        FollowMainIfDocked();
+        SavePlacement();
+        _main.OnFilterPreferencesChanged(saveOnly: true);
         QueueCardResize();
     }
 

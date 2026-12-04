@@ -129,7 +129,7 @@ public partial class PassiveWindow
 
     private void FollowMainIfDocked()
     {
-        if (_workspaceFilled || _applyingWorkspace || !_initialPlacementDone || _movingFromMain || _draggingWindow ||
+        if (_applyingWorkspace || !_initialPlacementDone || _movingFromMain || _draggingWindow ||
             !_dockConfirmed || _dockSide == DockSide.None || WindowState != WindowState.Normal ||
             _main.WindowState != WindowState.Normal) return;
         var main = MainNormalBounds();
@@ -178,7 +178,7 @@ public partial class PassiveWindow
 
     private void DragWindowWithMagnet()
     {
-        if (_dockLocked || _workspaceFilled) return;
+        if (_dockLocked || _applyingWorkspace) return;
         _draggingWindow = true;
         // A window dragged away from Main is free immediately; it can only
         // reattach through a fresh successful snap on release.

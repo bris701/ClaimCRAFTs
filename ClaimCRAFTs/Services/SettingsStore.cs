@@ -103,12 +103,38 @@ public sealed class ClaimViewPreferences
         return order;
     }
 
+    // Preferred row capacity is scoped to the claim, station and character.
+    public Dictionary<string, Dictionary<string, int>> PassiveCardRows { get; set; } =
+        new(StringComparer.Ordinal);
+
+    public int PreferredPassiveRows(string station, string ownerId)
+    {
+        if (PassiveCardRows is not null &&
+            PassiveCardRows.TryGetValue(station, out var owners) && owners is not null &&
+            owners.TryGetValue(ownerId, out var rows) && rows > 0) return rows;
+        return ClaimCRAFTs.Models.PassiveCardSizing.DefaultRows;
+    }
+
+    public void SetPreferredPassiveRows(string station, string ownerId, int rows)
+    {
+        if (rows < 1) return;
+        PassiveCardRows ??= new(StringComparer.Ordinal);
+        if (!PassiveCardRows.TryGetValue(station, out var owners) || owners is null)
+            PassiveCardRows[station] = owners = new(StringComparer.Ordinal);
+        if (rows == ClaimCRAFTs.Models.PassiveCardSizing.DefaultRows)
+        {
+            owners.Remove(ownerId);
+            if (owners.Count == 0) PassiveCardRows.Remove(station);
+        }
+        else owners[ownerId] = rows;
+    }
+
     public List<string> FavoriteCharacterIds { get; set; } = [];
     public List<string> StationOrder { get; set; } = [];
     public List<string> CollapsedPassiveCategories { get; set; } = [];
 
     /// <summary>
-    /// Restore the standard order of passive stations and their player cards.
+    /// Restore the standard order and default heights of passive player cards.
     /// Keep favorites, visibility filters, geometry and docking untouched.
     /// </summary>
     public void ResetPassiveLayout()
@@ -121,6 +147,7 @@ public sealed class ClaimViewPreferences
         PlayerOrder.Clear();
         StationPlayerOrders.Clear();
         CollapsedPassiveCategories.Clear();
+        PassiveCardRows?.Clear();
     }
 }
 

@@ -141,7 +141,6 @@ public partial class PassiveWindow : Window
 
     public void CloseForShutdown()
     {
-        RestoreWorkspaceForShutdown();
         _shutdown = true;
         SavePlacement();
         Close();
@@ -149,7 +148,6 @@ public partial class PassiveWindow : Window
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        RestoreWorkspaceForShutdown();
         SavePlacement();
         if (!_shutdown)
         {
@@ -189,7 +187,7 @@ public partial class PassiveWindow : Window
 
     private void Render(bool force = false)
     {
-        if (!IsVisible || _dragSessionActive ||
+        if (!IsVisible || _dragSessionActive || _cardResizeActive ||
             (!force && !_needRebuild && !_snapshotDirty)) return;
         var completeRebuild = _needRebuild ||
             _renderedClaimId != _snapshot?.Claim.Id;
@@ -525,6 +523,7 @@ public partial class PassiveWindow : Window
             BorderBrush = Solid("#354152"), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6), Background = Solid("#1A202B"),
             Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Top,
             Tag = items[0].Station
         };
         var content = new StackPanel();
@@ -559,12 +558,12 @@ public partial class PassiveWindow : Window
         {
             Height = 1, Background = Solid("#526173"), SnapsToDevicePixels = true
         });
-        var lines = new StackPanel { Margin = new Thickness(6, 5, 6, 5) };
+        var lines = new StackPanel();
         foreach (var row in items)
         {
             var line = new Grid
             {
-                Margin = new Thickness(0, 2, 0, 3),
+                Height = PassiveCardSizing.RowHeight,
                 ClipToBounds = true
             };
             // Text must yield space to the Auto-sized status at all widths;
@@ -616,7 +615,7 @@ public partial class PassiveWindow : Window
             line.Children.Add(end);
             lines.Children.Add(line);
         }
-        content.Children.Add(lines);
+        AttachCardViewport(content, lines, items[0].Station, id, items.Count, prefs);
         return card;
     }
 
@@ -723,7 +722,7 @@ public partial class PassiveWindow : Window
 
         handle.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (_dragSessionActive || pressed ||
+            if (_dragSessionActive || _cardResizeActive || pressed ||
                 e.ChangedButton != MouseButton.Left) return;
             if (!CaptureMouse()) return;
             pressed = true;
@@ -785,7 +784,7 @@ public partial class PassiveWindow : Window
 
     private void ResizeCards()
     {
-        if (_cards.Count == 0 || _dragSessionActive ||
+        if (_cards.Count == 0 || _dragSessionActive || _cardResizeActive ||
             CategoryScroll.ActualWidth <= 0) return;
 
         // Reserve scrollbar width even when it is hidden for a moment. Using
@@ -863,7 +862,7 @@ public partial class PassiveWindow : Window
     private void CaptureNormalPlacement()
     {
         if (!_initialPlacementDone || WindowState != WindowState.Normal || _shutdown ||
-            _workspaceFilled || _applyingWorkspace) return;
+            _applyingWorkspace) return;
         // Explicit WPF Width/Height are already current during a resize;
         // ActualWidth/ActualHeight can still be from the previous layout pass.
         var width = Width;
@@ -879,7 +878,7 @@ public partial class PassiveWindow : Window
 
     private void PersistNormalBounds()
     {
-        if (_workspaceFilled || _applyingWorkspace || !ValidPassiveRect(_lastNormalBounds)) return;
+        if (_applyingWorkspace || !ValidPassiveRect(_lastNormalBounds)) return;
         var b = _lastNormalBounds;
         var side = _dockSide.ToString();
         if (_settings.PassiveWindowLeft == b.Left &&
@@ -1001,7 +1000,7 @@ public partial class PassiveWindow : Window
     }
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (_workspaceFilled || _applyingWorkspace || sender is not Thumb grip || grip.Tag is not string edge) return;
+        if (_applyingWorkspace || sender is not Thumb grip || grip.Tag is not string edge) return;
         var left = edge is "Left" or "TL" or "BL";
         var right = edge is "Right" or "TR" or "BR";
         var top = edge is "Top" or "TL" or "TR";

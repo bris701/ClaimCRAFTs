@@ -111,7 +111,6 @@ public partial class MainWindow : Window
 
     private void Shutdown()
     {
-        _passiveWindow?.RestoreWorkspaceForShutdown();
         SaveWindowPlacement();
         _closing = true;
         _passiveWindow?.CloseForShutdown();
@@ -894,7 +893,6 @@ public partial class MainWindow : Window
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_passiveWindow?.IsWorkspaceFilled == true) return;
         if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1) DragMove();
     }
 
@@ -1021,7 +1019,6 @@ public partial class MainWindow : Window
 
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (_passiveWindow?.IsWorkspaceFilled == true) return;
         if (sender is not Thumb grip || grip.Tag is not string edge) return;
         var left = edge is "Left" or "TL" or "BL";
         var right = edge is "Right" or "TR" or "BR";
