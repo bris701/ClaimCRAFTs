@@ -84,6 +84,8 @@ public partial class MainWindow : Window
         LiveToggle.IsChecked = _settings.LiveEnabled;
         _appearanceReady = true;
         ApplyAppearance();
+        InitializeAudioSettings();
+        StateChanged += (_, _) => ReconcileNotificationGate();
 
         _heartbeat.Tick += (_, _) => HeartbeatTick();
         _progressBatchTimer.Tick += (_, _) => ApplyPendingProgress();
@@ -113,6 +115,7 @@ public partial class MainWindow : Window
     {
         SaveWindowPlacement();
         _closing = true;
+        ShutdownAudio();
         _passiveWindow?.CloseForShutdown();
         _heartbeat.Stop();
         _progressBatchTimer.Stop();
@@ -139,6 +142,7 @@ public partial class MainWindow : Window
             _passiveWindow?.ResetQuickSearch();
         }
         _selectedClaimId = id;
+        ResetNotificationTracking(requestRefresh: false);
         _selectedClaimName = option.Name;
         _snapshot = null;
         if (_settings.SyncMembershipFilters)
@@ -209,6 +213,7 @@ public partial class MainWindow : Window
         var enabled = LiveToggle.IsChecked == true;
         if (_settings.LiveEnabled == enabled) return;
         _settings.LiveEnabled = enabled;
+        ResetNotificationTracking(requestRefresh: false);
         if (enabled) _heartbeat.Start();
         else _heartbeat.Stop();
         if (enabled && _selectedClaimId is not null)
@@ -240,7 +245,7 @@ public partial class MainWindow : Window
                 RequestRefresh();
         }
         else if (message.Type == "PassiveCraftChanged" && message.ClaimId == _selectedClaimId &&
-                 _passiveWindow?.IsVisible == true)
+                 (_passiveWindow?.IsVisible == true || ShouldNotify))
         {
             // REST is authoritative; one shared throttled refresh handles newly queued,
             // processing and completed jobs without an extra WebSocket or polling loop.
@@ -357,14 +362,22 @@ public partial class MainWindow : Window
                     {
                         var cachedClaim = includeClaimDetails ? null : _snapshot?.Claim;
                         // Closing or minimizing Passives must not erase its cached snapshot.
-                        // Fetch passive data only while the companion is visible.
+                        // Reuse the same REST refresh and WebSocket for hidden-window alerts.
+                        var includePassive = _passiveWindow?.IsVisible == true || ShouldNotify;
+                        var notificationEpoch = _notificationEpoch;
                         var snapshot = await _api.FetchSnapshotAsync(id, cachedClaim,
-                                _passiveWindow?.IsVisible == true, token);
+                                includePassive, token);
                         if (_closing || version != _selectionVersion) continue;
                         var displayChanged = _snapshot is null || !SameDisplay(_snapshot, snapshot);
                         _snapshot = snapshot;
-                        if (_passiveWindow?.IsVisible == true)
-                            _passiveWindow.UpdateSnapshot(snapshot);
+                        if (includePassive)
+                        {
+                            _passiveWindow?.UpdateSnapshot(snapshot);
+                            if (notificationEpoch == _notificationEpoch && ShouldNotify)
+                                ObservePassiveNotifications(snapshot);
+                        }
+                        else if (_passiveWindow?.IsVisible == true)
+                            RequestRefresh(); // Opened while a public-only request was in flight.
                         // Retain only expiry entries belonging to crafts still displayed.
                         var currentIds = snapshot.Projects.Select(craft => craft.Id).ToHashSet(StringComparer.Ordinal);
                         foreach (var expiredId in _handledExpirations.Keys.ToArray())
@@ -406,6 +419,7 @@ public partial class MainWindow : Window
         // Manual mode intentionally has no WebSocket or periodic REST requests.
         // The user can still press Refresh at any time.
         if (!_settings.LiveEnabled) return;
+        NotificationHeartbeat();
         // When WebSockets are unavailable, retry the snapshot at a modest cadence.
         if (_selectedClaimId is not null &&
             ((!_liveConnected && DateTimeOffset.UtcNow - _lastRequestAt > TimeSpan.FromSeconds(60)) ||
@@ -861,6 +875,7 @@ public partial class MainWindow : Window
     private void SettingsButton_Click(object sender, RoutedEventArgs e) => OpenSettings();
     private void DoneButton_Click(object sender, RoutedEventArgs e)
     {
+        CloseAudioPopups();
         SettingsView.Visibility = Visibility.Collapsed;
         OverviewView.Visibility = Visibility.Visible;
         _settingsSaveTimer.Stop();
@@ -898,9 +913,10 @@ public partial class MainWindow : Window
 
     private void ExternalLink_RequestNavigate(object sender, RequestNavigateEventArgs e)
     {
-        // The Settings page only offers these two public, hard-coded URLs.
+        // The information popup offers only these public, hard-coded URLs.
         if (e.Uri.AbsoluteUri is not ("https://craft.resubaka.dev/" or
-                                     "https://github.com/ResuBaka/bitcraft-hub")) return;
+                                     "https://github.com/ResuBaka/bitcraft-hub" or
+                                     "https://github.com/bris701/ClaimCRAFTs")) return;
         try
         {
             Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });

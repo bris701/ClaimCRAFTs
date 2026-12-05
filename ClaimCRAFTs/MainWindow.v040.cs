@@ -143,7 +143,15 @@ public partial class MainWindow
         if (_passiveWindow is null)
         {
             _passiveWindow = new PassiveWindow(this, _settings) { Owner = this };
-            _passiveWindow.IsVisibleChanged += (_, _) => UpdatePassivesButton();
+            _passiveWindow.IsVisibleChanged += (_, _) =>
+            {
+                UpdatePassivesButton();
+                ReconcileNotificationGate();
+            };
+            _passiveWindow.StateChanged += (_, _) => ReconcileNotificationGate();
+            // The notification service may already have the current claim's passive data.
+            if (_snapshot is not null && ShouldNotify && _notificationTracker.HasBaseline)
+                _passiveWindow.UpdateSnapshot(_snapshot);
         }
         if (_passiveWindow.IsVisible && _passiveWindow.WindowState != WindowState.Minimized)
         {

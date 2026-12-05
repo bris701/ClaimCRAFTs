@@ -28,6 +28,7 @@ public sealed class UserSettings
     public bool PassiveDockConfirmed { get; set; }
     public bool PassiveDockLocked { get; set; }
     public bool SyncMembershipFilters { get; set; } = true;
+    public AudioPreferences Audio { get; set; } = new();
     public List<SavedClaim> Favorites { get; set; } = [];
     public Dictionary<string, ClaimViewPreferences> ClaimViews { get; set; } = new(StringComparer.Ordinal);
 

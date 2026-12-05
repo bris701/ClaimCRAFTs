@@ -14,7 +14,7 @@ public sealed class ApiClient : IDisposable
     public ApiClient()
     {
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("ClaimCRAFTs/0.4.0");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("ClaimCRAFTs/0.4.1");
     }
 
     private async Task<JsonDocument> GetJsonAsync(string path, CancellationToken token)
@@ -37,6 +37,19 @@ public sealed class ApiClient : IDisposable
             JsonData.String(row, "name") ?? "Unnamed claim",
             (int)(JsonData.Int64(row, "region") ?? 0),
             JsonData.Int64(row, "tier") is long tier ? (int)tier : null)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<NotificationCharacter>> SearchPlayersAsync(string query, CancellationToken token)
+    {
+        var path = "/api/bitcraft/players?search=" + Uri.EscapeDataString(query.Trim()) + "&page=1&per_page=30";
+        using var document = await GetJsonAsync(path, token);
+        var players = JsonData.Property(document.RootElement, "players");
+        if (players.ValueKind != JsonValueKind.Array) throw new FormatException("Unexpected player search response.");
+        return players.EnumerateArray().Select(row => new NotificationCharacter
+        {
+            Id = JsonData.RequireId(row, "entity_id"),
+            Name = JsonData.String(row, "username") ?? ""
+        }).Where(player => !string.IsNullOrWhiteSpace(player.Name)).ToArray();
     }
 
     public async Task<CraftSnapshot> FetchSnapshotAsync(string claimId, ClaimDetails? cachedClaim, bool includePassive, CancellationToken token)

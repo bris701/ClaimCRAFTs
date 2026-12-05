@@ -323,6 +323,60 @@ Check(heightPrefs.PreferredPassiveRows("Smelters", "44") == 5 &&
       heightPrefs.FavoriteCharacterIds.Contains("44"),
     "Layout reset restores card heights without changing favorites");
 
+// Audio settings defaults, bounded input and snapshot-only transitions.
+var audio = new AudioPreferences();
+Check(!audio.Enabled && audio.Repeats == 1 && audio.RepeatDelayMs == 250 &&
+    audio.Volume == 70 && audio.KeepWhenHidden && audio.Stations.Count == 10,
+    "Audio preferences default to silent with all stations available");
+audio.Repeats = 100; audio.RepeatDelayMs = 9000; audio.Volume = -2;
+audio.Characters.Add(new NotificationCharacter { Id = "12", Name = "Example", Selected = true });
+audio.Normalize();
+Check(audio.Repeats == 10 && audio.RepeatDelayMs == 5000 && audio.Volume == 0 &&
+    audio.Includes(jobs[0]) && !audio.Includes(jobs[6]), "Audio validation and explicit character filtering");
+var audioRoundTrip = JsonSerializer.Deserialize<UserSettings>(
+    JsonSerializer.Serialize(new UserSettings { Audio = audio }))!;
+Check(audioRoundTrip.Audio.Characters.Single().Id == "12" &&
+    audioRoundTrip.Audio.RepeatDelayMs == 5000, "Global audio settings persist");
+Check(PassiveNotifications.GroupingWindow(300).TotalSeconds == 3 &&
+      PassiveNotifications.GroupingWindow(3600).TotalSeconds == 36 &&
+      PassiveNotifications.GroupingWindow(7200).TotalSeconds == 60,
+      "Duration-proportional grouping is bounded");
+var alarm = new PassiveNotifications();
+var jobA = jobs[0] with { DurationSeconds = 3600, Timestamp = start.AddHours(-1) };
+var jobB = jobs[1] with { DurationSeconds = 7200, Timestamp = start.AddHours(-2).AddSeconds(12) };
+var doneA = jobA with { Status = "Complete" };
+var doneB = jobB with { Status = "Complete" };
+alarm.Observe([doneA], start);
+Check(!alarm.HasPending && !alarm.TakeReady(start), "Initial completed jobs never alert");
+alarm.Reset();
+alarm.Observe([jobA, jobB], start.AddSeconds(-1));
+alarm.Observe([doneA, jobB], start);
+Check(alarm.HasPending && alarm.Deadline == start.AddSeconds(36) &&
+    !alarm.TakeReady(start), "Known upcoming craft holds first batch");
+alarm.Observe([doneA, doneB], start.AddSeconds(12));
+Check(alarm.Deadline == start.AddSeconds(36) &&
+    alarm.TakeReady(start.AddSeconds(12)), "Second completion joins batch without extending deadline");
+alarm.Observe([doneA, doneB], start.AddSeconds(13));
+Check(!alarm.TakeReady(start.AddSeconds(13)), "Repeated snapshots do not duplicate alerts");
+alarm.Reset();
+alarm.Observe([jobA, jobB], start);
+alarm.Observe([doneA, jobB], start);
+Check(!alarm.TakeReady(start.AddSeconds(35)) && alarm.TakeReady(start.AddSeconds(36)),
+    "Fixed deadline prevents indefinite postponement");
+alarm.Reset();
+alarm.Observe([jobA], start);
+alarm.Observe([doneA], start.AddSeconds(1));
+Check(alarm.TakeReady(start.AddSeconds(1)), "Isolated completion is immediately ready");
+alarm.Reset();
+alarm.Observe([doneB], start.AddMinutes(1));
+Check(!alarm.HasPending, "Claim switch or resume establishes a fresh silent baseline");
+foreach (var sound in AudioSounds.BuiltIns)
+{
+    using var resource = typeof(AudioSounds).Assembly.GetManifestResourceStream(
+        "ClaimCRAFTs.Assets.Sounds." + sound.Id + ".wav");
+    Check(resource is not null && resource.Length > 44, "Embedded WAV: " + sound.Name);
+}
+
 if (failures.Count == 0)
 {
     Console.WriteLine("All passive crafting and preference checks passed.");

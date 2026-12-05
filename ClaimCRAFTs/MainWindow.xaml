@@ -116,7 +116,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="3,0,7,0">
               <ToggleButton x:Name="LiveToggle" Style="{StaticResource LivePillToggle}"
                             IsChecked="True" VerticalAlignment="Center" Margin="0,0,5,0"
-                            ToolTip="Enable or pause automatic crafting updates"
+                            ToolTip="Enable or pause automatic crafting updates. Turning Live off also suspends automatic audio notifications."
                             Checked="LiveToggle_Changed" Unchecked="LiveToggle_Changed"/>
               <TextBlock x:Name="LiveLabel" Text="Live: ON" FontSize="10"
                          Foreground="{DynamicResource DisplayTextBrush}" VerticalAlignment="Center"/>
@@ -167,10 +167,14 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <TextBlock Text="ClaimCRAFTs settings" Foreground="#F2F5F9" FontSize="16"
                        FontWeight="Bold" VerticalAlignment="Center"/>
-            <Button Grid.Column="1" Content="Done" Style="{StaticResource PrimaryButton}"
+            <Button x:Name="InfoButton" Grid.Column="1" Content="i" Width="29" Margin="0,0,4,0"
+                    FontSize="16" FontWeight="Bold" Style="{StaticResource PrimaryButton}"
+                    ToolTip="Data source and credits" Click="InfoButton_Click" />
+            <Button Grid.Column="2" Content="Done" Style="{StaticResource PrimaryButton}"
                     Padding="13,7" Click="DoneButton_Click" />
           </Grid>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -198,25 +202,7 @@
                 <TextBlock x:Name="AppearancePreview" Text="Preview: live crafting projects" FontSize="11"
                            Foreground="{DynamicResource DisplayTextBrush}" />
               </Border>
-              <TextBlock Text="DATA SOURCE" Foreground="#9BA8B8" FontWeight="Bold" FontSize="10" Margin="0,0,0,3"/>
-              <TextBlock Text="ResuBaka public API + MessagePack WebSocket. Requires an internet connection."
-                         Foreground="#9BA8B8" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,10"/>
-              <TextBlock Foreground="#B8C6D5" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,8">
-                <Run Text="A BIG THANK YOU! " FontWeight="Bold" Foreground="#F2F5F9"/>
-                <Run Text="to ResuBaka for providing the API support and valuable feedback during the development of this Tool! Click on the Links below to visit his Bitcraft Hub website as well as the github repo that the tool was based on."/>
-              </TextBlock>
-              <TextBlock FontSize="10.5" Margin="0,0,0,5">
-                <Run Text="Bitcraft Hub: " Foreground="#B8C6D5"/>
-                <Hyperlink NavigateUri="https://craft.resubaka.dev"
-                           RequestNavigate="ExternalLink_RequestNavigate"
-                           Foreground="#9CD5D0" TextDecorations="Underline">https://craft.resubaka.dev</Hyperlink>
-              </TextBlock>
-              <TextBlock FontSize="10.5" Margin="0,0,0,12" TextWrapping="Wrap">
-                <Run Text="Github Repo: " Foreground="#B8C6D5"/>
-                <Hyperlink NavigateUri="https://github.com/ResuBaka/bitcraft-hub"
-                           RequestNavigate="ExternalLink_RequestNavigate"
-                           Foreground="#9CD5D0" TextDecorations="Underline">https://github.com/ResuBaka/bitcraft-hub</Hyperlink>
-              </TextBlock>
+              <ContentControl x:Name="AudioSettingsHost" Focusable="False"/>
             </StackPanel>
           </ScrollViewer>
         </Grid>
