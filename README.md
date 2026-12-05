@@ -53,7 +53,7 @@ Compare the hash against the `ClaimCRAFTs.exe` line in `SHA256SUMS.txt`. A match
 
 ### VirusTotal scan
 
-The previous stable **v0.4.0** Windows executable has a public [VirusTotal scan report](https://www.virustotal.com/gui/file/d31e3b5e8d2f23c264e41a880ded1c3f1259916e4f5278df17e1e160c5a3edf7?nocache=1). The report's SHA-256 matches the executable hash published with v0.4.0. This report does not cover v0.4.1.
+The official **v0.4.1** Windows executable has a public [VirusTotal scan report](https://www.virustotal.com/gui/file/c6606791935358fcf210736efa680b6b17e19e3ab89a542c26192efa9e23f2e2?nocache=1). The report's SHA-256 matches the executable hash published with this release.
 
 VirusTotal aggregates results from multiple security vendors. Results can change after reanalysis, and no antivirus scan can guarantee that software is completely safe.
 
