@@ -337,7 +337,9 @@ var audioRoundTrip = JsonSerializer.Deserialize<UserSettings>(
     JsonSerializer.Serialize(new UserSettings { Audio = audio }))!;
 Check(audioRoundTrip.Audio.Characters.Single().Id == "12" &&
     audioRoundTrip.Audio.RepeatDelayMs == 5000, "Global audio settings persist");
-Check(PassiveNotifications.GroupingWindow(300).TotalSeconds == 3 &&
+Check(PassiveNotifications.GroupingWindow(null).TotalSeconds == 10 &&
+      PassiveNotifications.GroupingWindow(300).TotalSeconds == 10 &&
+      PassiveNotifications.GroupingWindow(900).TotalSeconds == 10 &&
       PassiveNotifications.GroupingWindow(3600).TotalSeconds == 36 &&
       PassiveNotifications.GroupingWindow(7200).TotalSeconds == 60,
       "Duration-proportional grouping is bounded");
@@ -367,6 +369,21 @@ alarm.Reset();
 alarm.Observe([jobA], start);
 alarm.Observe([doneA], start.AddSeconds(1));
 Check(alarm.TakeReady(start.AddSeconds(1)), "Isolated completion is immediately ready");
+// Short tanning crafts finishing a few seconds apart share one alert.
+alarm.Reset();
+var shortA = jobA with { DurationSeconds = 300, Timestamp = start.AddSeconds(-300) };
+var shortB = jobB with { DurationSeconds = 300, Timestamp = start.AddSeconds(-296) };
+var shortC = jobA with { Id = "short-third", DurationSeconds = 300, Timestamp = start.AddSeconds(-292) };
+alarm.Observe([shortA, shortB, shortC], start.AddSeconds(-1));
+alarm.Observe([shortA with { Status = "Complete" }, shortB, shortC], start);
+Check(alarm.Deadline == start.AddSeconds(10) && !alarm.TakeReady(start),
+    "Short crafts have at least ten seconds to group known upcoming completions");
+alarm.Observe([shortA with { Status = "Complete" }, shortB with { Status = "Complete" }, shortC], start.AddSeconds(4));
+Check(!alarm.TakeReady(start.AddSeconds(4)), "Second short craft stays in the batch");
+alarm.Observe([shortA with { Status = "Complete" }, shortB with { Status = "Complete" }, shortC with { Status = "Complete" }], start.AddSeconds(8));
+Check(alarm.Deadline == start.AddSeconds(10) && alarm.TakeReady(start.AddSeconds(8)),
+    "Three closely spaced short crafts produce one prompt alert");
+
 alarm.Reset();
 alarm.Observe([doneB], start.AddMinutes(1));
 Check(!alarm.HasPending, "Claim switch or resume establishes a fresh silent baseline");

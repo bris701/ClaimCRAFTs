@@ -14,7 +14,6 @@ namespace ClaimCRAFTs;
 public partial class MainWindow
 {
     private Popup? _audioPopup;
-    private Popup? _infoPopup;
     private Button? _audioCharacterButton;
     private Button? _audioSoundButton;
     private Button? _audioStationButton;
@@ -48,7 +47,14 @@ public partial class MainWindow
     {
         _settings.Audio ??= new AudioPreferences();
         Audio.Normalize();
-        var root = new StackPanel();
+        var root = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
+        PreviewMouseDown += (_, _) =>
+        {
+            if (InfoOverlay.Visibility == Visibility.Visible &&
+                !InfoButton.IsMouseOver && !InfoOverlay.IsMouseOver)
+                CloseInfoOverlay();
+        };
+        Deactivated += (_, _) => CloseInfoOverlay();
         var title = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 2) };
         _bellShape = new Path
         {
@@ -58,6 +64,7 @@ public partial class MainWindow
         };
         var bell = AudioButton(_bellShape, 23);
         bell.Width = 26;
+        bell.Padding = new Thickness(0);
         bell.Background = Brushes.Transparent;
         bell.ToolTip = "Enable or disable automatic audio notifications";
         bell.Click += (_, _) =>
@@ -108,9 +115,11 @@ public partial class MainWindow
         root.Children.Add(soundRow);
 
         var numbers = new Grid { Margin = new Thickness(0, 0, 0, 3) };
-        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // Both groups receive a bounded share of the available width.
+        // The labels wrap if necessary; the spinner and units stay intact.
         numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var repeats = NumberSetting("Number of repeats:", Audio.Repeats, 1, 10, 1, 26, "",
             value => Audio.Repeats = value);
         numbers.Children.Add(repeats);
@@ -174,15 +183,20 @@ public partial class MainWindow
     private FrameworkElement NumberSetting(string label, int initial, int min, int max,
         int step, double width, string units, Action<int> assign)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var row = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 0 });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var caption = AudioLabel(label, 10);
         caption.Margin = new Thickness(0, 0, 3, 0);
         row.Children.Add(caption);
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(controls, 1);
+        row.Children.Add(controls);
         var input = AudioInput(initial.ToString(CultureInfo.InvariantCulture), 23);
         input.Width = width;
         input.TextAlignment = TextAlignment.Center;
         input.Padding = new Thickness(1, 1, 1, 1);
-        row.Children.Add(input);
+        controls.Children.Add(input);
         var arrows = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(1, 0, 0, 0) };
         var current = initial;
         void Apply(int value, bool format)
@@ -225,12 +239,14 @@ public partial class MainWindow
             arrow.Click += (_, _) => { Commit(); Apply(current + direction * step, true); };
             arrows.Children.Add(arrow);
         }
-        row.Children.Add(arrows);
+        controls.Children.Add(arrows);
         if (units.Length > 0)
         {
             var unitLabel = AudioLabel(units, 9, true);
-            unitLabel.Margin = new Thickness(2, 0, 0, 0);
-            row.Children.Add(unitLabel);
+            unitLabel.Margin = new Thickness(3, 0, 0, 0);
+            unitLabel.TextWrapping = TextWrapping.NoWrap;
+            unitLabel.Width = 17;
+            controls.Children.Add(unitLabel);
         }
         return row;
     }
@@ -250,7 +266,7 @@ public partial class MainWindow
             _audioSoundButton.Content = new TextBlock
             {
                 Text = "Select Sound: " + name + " ▾", TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = Math.Max(180, Width - 90)
+                MaxWidth = Math.Max(100, AudioSettingsHost.ActualWidth - 48)
             };
         }
         if (_audioStationButton is not null)
@@ -274,7 +290,7 @@ public partial class MainWindow
     private void CloseAudioPopups()
     {
         if (_audioPopup is not null) _audioPopup.IsOpen = false;
-        if (_infoPopup is not null) _infoPopup.IsOpen = false;
+        CloseInfoOverlay();
     }
 
     private Popup OpenAudioPopup(Button anchor, UIElement content)
@@ -584,9 +600,15 @@ public partial class MainWindow
         Refresh();
     }
 
+    private void CloseInfoOverlay()
+    {
+        InfoOverlay.Visibility = Visibility.Collapsed;
+        InfoOverlay.Child = null;
+    }
+
     private void InfoButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_infoPopup?.IsOpen == true) { _infoPopup.IsOpen = false; return; }
+        if (InfoOverlay.Visibility == Visibility.Visible) { CloseInfoOverlay(); return; }
         CloseAudioPopups();
         var root = new StackPanel { Margin = new Thickness(3) };
         var label = AudioLabel("DATA SOURCE", 10, true); label.FontWeight = FontWeights.Bold;
@@ -613,10 +635,10 @@ public partial class MainWindow
         root.Children.Add(thanks);
         AddLink("Bitcraft Hub: ", "https://craft.resubaka.dev");
         AddLink("Github Repo: ", "https://github.com/ResuBaka/bitcraft-hub");
-        _infoPopup = OpenAudioPopup(InfoButton, root);
-        // Keep the popup within the narrowest settings window.
-        if (_infoPopup.Child is Border panel) panel.Width = Math.Min(315, Math.Max(265, Width - 38));
-        _infoPopup.Placement = PlacementMode.Bottom;
-        _infoPopup.HorizontalOffset = -Math.Max(0, ((Border)_infoPopup.Child).Width - InfoButton.ActualWidth);
+        // Render inside the settings visual tree, rather than a separate
+        // native Popup HWND. This keeps it on the owning monitor at any DPI
+        // and lets the info button receive its second click normally.
+        InfoOverlay.Child = root;
+        InfoOverlay.Visibility = Visibility.Visible;
     }
 }

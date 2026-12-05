@@ -14,7 +14,7 @@ public sealed class PassiveNotifications
 
     public static TimeSpan GroupingWindow(double? seconds) =>
         TimeSpan.FromSeconds(Math.Clamp(seconds is double duration && double.IsFinite(duration)
-            ? duration * .01 : 3, 3, 60));
+            ? duration * .01 : 10, 10, 60));
 
     private static bool Complete(PassiveCraft craft) =>
         craft.Status.Equals("Complete", StringComparison.OrdinalIgnoreCase) ||
