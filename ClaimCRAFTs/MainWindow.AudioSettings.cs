@@ -115,11 +115,11 @@ public partial class MainWindow
         root.Children.Add(soundRow);
 
         var numbers = new Grid { Margin = new Thickness(0, 0, 0, 3) };
-        // Both groups receive a bounded share of the available width.
-        // The labels wrap if necessary; the spinner and units stay intact.
-        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        // Keep each caption flush beside its spinner. Put all extra width
+        // between the two groups, not between the label and its input.
+        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 6 });
+        numbers.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var repeats = NumberSetting("Number of repeats:", Audio.Repeats, 1, 10, 1, 26, "",
             value => Audio.Repeats = value);
         numbers.Children.Add(repeats);
@@ -184,10 +184,11 @@ public partial class MainWindow
         int step, double width, string units, Action<int> assign)
     {
         var row = new Grid { VerticalAlignment = VerticalAlignment.Center };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 0 });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var caption = AudioLabel(label, 10);
         caption.Margin = new Thickness(0, 0, 3, 0);
+        caption.TextWrapping = TextWrapping.NoWrap;
         row.Children.Add(caption);
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(controls, 1);
@@ -329,6 +330,7 @@ public partial class MainWindow
             if (ReferenceEquals(_audioPopup, popup)) _audioPopup = null;
         };
         _audioPopup = popup;
+        ClaimCRAFTs.Controls.DropdownDismissal.Attach(popup, anchor);
         popup.IsOpen = true;
         return popup;
     }
@@ -398,6 +400,11 @@ public partial class MainWindow
     private void OpenNotificationCharacters()
     {
         if (_audioCharacterButton is null) return;
+        if (_audioPopup?.IsOpen == true && ReferenceEquals(_audioPopup.PlacementTarget, _audioCharacterButton))
+        {
+            _audioPopup.IsOpen = false;
+            return;
+        }
         var root = new StackPanel();
         var search = AudioInput("", 27);
         search.ToolTip = "Search all Bitcraft characters";
@@ -508,6 +515,11 @@ public partial class MainWindow
     private void OpenAudioStations()
     {
         if (_audioStationButton is null) return;
+        if (_audioPopup?.IsOpen == true && ReferenceEquals(_audioPopup.PlacementTarget, _audioStationButton))
+        {
+            _audioPopup.IsOpen = false;
+            return;
+        }
         var rows = new StackPanel();
         var popup = OpenAudioPopup(_audioStationButton, AudioScroll(rows, 310));
         void Refresh()
@@ -542,6 +554,11 @@ public partial class MainWindow
     private void OpenAudioSounds()
     {
         if (_audioSoundButton is null) return;
+        if (_audioPopup?.IsOpen == true && ReferenceEquals(_audioPopup.PlacementTarget, _audioSoundButton))
+        {
+            _audioPopup.IsOpen = false;
+            return;
+        }
         var rows = new StackPanel();
         var popup = OpenAudioPopup(_audioSoundButton, AudioScroll(rows, 320));
         void Refresh()

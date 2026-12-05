@@ -32,6 +32,8 @@ public partial class PassiveWindow : Window
         Interval = TimeSpan.FromMilliseconds(85)
     };
     private int _cardColumns;
+    private double _cardWidth = 184;
+    private bool _summaryRosterDirty = true;
     private readonly List<(TextBlock Label, DateTimeOffset Finish)> _timers = [];
     private readonly List<Border> _cards = [];
     private readonly Dictionary<string, SolidColorBrush> _surfaces =
@@ -102,20 +104,22 @@ public partial class PassiveWindow : Window
         var previous = _snapshot;
         var changed = !SamePassive(previous, snapshot);
         if (!changed) return;
-        // A new claim or membership roster requires rebuilding the fixed controls.
-        // Ordinary status transitions only reconcile changed player cards in place.
+        // Only a different claim needs a new station tree. An ordinary
+        // completion/collection may remove an owner from the roster, but
+        // that is a picker update, not a reason to clear all visible cards.
         if (previous is null || snapshot is null ||
-            previous.Claim.Id != snapshot.Claim.Id ||
+            previous.Claim.Id != snapshot.Claim.Id)
+            _needRebuild = true;
+        if (_needRebuild || previous is null || snapshot is null ||
             previous.Claim.Name != snapshot.Claim.Name ||
             previous.Claim.OwnerId != snapshot.Claim.OwnerId ||
             previous.Claim.Members.Count != snapshot.Claim.Members.Count ||
             previous.Claim.Members.Any(pair =>
                 !snapshot.Claim.Members.TryGetValue(pair.Key, out var member) ||
                 member != pair.Value) ||
-            !previous.Passives.Select(c => c.OwnerId).Distinct(StringComparer.Ordinal)
-                .ToHashSet(StringComparer.Ordinal)
-                .SetEquals(snapshot.Passives.Select(c => c.OwnerId)))
-            _needRebuild = true;
+            !previous.Passives.Select(c => (c.OwnerId, c.OwnerName)).ToHashSet()
+                .SetEquals(snapshot.Passives.Select(c => (c.OwnerId, c.OwnerName))))
+            _summaryRosterDirty = true;
         _snapshot = snapshot;
         _snapshotDirty = true;
         if (IsVisible) Render();
@@ -233,13 +237,20 @@ public partial class PassiveWindow : Window
 
         // The small pinned summary is stable during live updates. Updating its
         // TextBlocks avoids the empty-frame flash of recreating the whole header.
-        if (completeRebuild) BuildSummary(claim, visible, preferences, candidates);
+        if (completeRebuild || _summaryRosterDirty)
+        {
+            BuildSummary(claim, visible, preferences, candidates);
+            _summaryRosterDirty = false;
+        }
         else
         {
             RefreshSummaryCounts(visible);
             RefreshPassiveLegend(claim, preferences, candidates);
         }
 
+        // A replacement/new card must have its final width BEFORE insertion,
+        // never spend a rendered frame at its content's natural width.
+        if (_cardColumns == 0) ResizeCards();
         var rows = PassivePresentation.Rows(visible);
         var ownerNames = _snapshot.Passives.GroupBy(c => c.OwnerId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => ClaimAccess.OwnerName(
@@ -292,7 +303,7 @@ public partial class PassiveWindow : Window
         // Update only changed children, not the entire visual tree. Most
         // PassiveCraftChanged events now replace one player card, at most.
         AlignChildren(CategoriesHost.Children, orderedElements);
-        QueueCardResize();
+        if (completeRebuild) QueueCardResize();
         if (completeRebuild)
         {
             Dispatcher.BeginInvoke(new Action(() =>
@@ -524,6 +535,7 @@ public partial class PassiveWindow : Window
             CornerRadius = new CornerRadius(6), Background = Solid("#1A202B"),
             Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Top,
+            Width = _cardWidth,
             Tag = items[0].Station
         };
         var content = new StackPanel();
@@ -758,8 +770,10 @@ public partial class PassiveWindow : Window
             if (label.IsVisible) label.Text = Countdown(finish);
     }
 
-    private void CategoryScroll_SizeChanged(object sender, SizeChangedEventArgs e) =>
-        QueueCardResize();
+    private void CategoryScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) QueueCardResize();
+    }
 
     private void QueueCardResize()
     {
@@ -784,7 +798,7 @@ public partial class PassiveWindow : Window
 
     private void ResizeCards()
     {
-        if (_cards.Count == 0 || _dragSessionActive || _cardResizeActive ||
+        if (_dragSessionActive || _cardResizeActive ||
             CategoryScroll.ActualWidth <= 0) return;
 
         // Reserve scrollbar width even when it is hidden for a moment. Using
@@ -793,10 +807,10 @@ public partial class PassiveWindow : Window
         var space = Math.Max(190, CategoryScroll.ActualWidth -
             SystemParameters.VerticalScrollBarWidth - 12);
         _cardColumns = CardColumns(space, _cardColumns);
-        var width = Math.Max(184, Math.Floor(space / _cardColumns) - 6);
+        _cardWidth = Math.Max(184, Math.Floor(space / _cardColumns) - 6);
         foreach (var card in _cards)
-            if (!double.IsFinite(card.Width) || Math.Abs(card.Width - width) > .5)
-                card.Width = width;
+            if (!double.IsFinite(card.Width) || Math.Abs(card.Width - _cardWidth) > .5)
+                card.Width = _cardWidth;
     }
 
     private static TextBlock Label(string text, double size, FontWeight? weight = null)

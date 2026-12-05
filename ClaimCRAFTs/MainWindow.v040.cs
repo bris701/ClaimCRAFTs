@@ -177,6 +177,7 @@ public partial class MainWindow
     }
 
     private System.Windows.Controls.Primitives.Popup? _claimSearchPopup;
+    private System.Windows.Controls.Primitives.Popup? _favoriteClaimsPopup;
 
     private void ClaimSelectorButton_Click(object sender, RoutedEventArgs e)
     {
@@ -313,12 +314,18 @@ public partial class MainWindow
             request?.Dispose();
             if (_claimSearchPopup == popup) _claimSearchPopup = null;
         };
+        DropdownDismissal.Attach(popup, ClaimSelectorButton);
         popup.IsOpen = true;
-        Dispatcher.BeginInvoke(new Action(() => search.Focus()));
+        Dispatcher.BeginInvoke(new Action(() => { if (popup.IsOpen) search.Focus(); }));
     }
 
     private void FavoritesButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_favoriteClaimsPopup?.IsOpen == true)
+        {
+            _favoriteClaimsPopup.IsOpen = false;
+            return;
+        }
         var root = new StackPanel { MinWidth = 210 };
         root.Children.Add(new TextBlock
         {
@@ -394,6 +401,9 @@ public partial class MainWindow
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7)
         };
         Rebuild();
+        _favoriteClaimsPopup = popup;
+        popup.Closed += (_, _) => { if (ReferenceEquals(_favoriteClaimsPopup, popup)) _favoriteClaimsPopup = null; };
+        DropdownDismissal.Attach(popup, FavoritesButton);
         popup.IsOpen = true;
     }
 

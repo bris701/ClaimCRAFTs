@@ -101,6 +101,12 @@ public partial class PassiveWindow
     private static void AlignChildren(UIElementCollection children,
         IReadOnlyList<UIElement> ordered)
     {
+        // Remove obsolete/replaced elements first. Otherwise replacing card
+        // A with A' also removes and reinserts every following card before
+        // the obsolete A is finally discarded, disrupting the whole row.
+        var retained = ordered.ToHashSet();
+        for (var index = children.Count - 1; index >= 0; index--)
+            if (!retained.Contains(children[index])) children.RemoveAt(index);
         for (var index = 0; index < ordered.Count; index++)
         {
             var desired = ordered[index];
