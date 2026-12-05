@@ -263,11 +263,17 @@ public partial class MainWindow
         {
             var name = AudioSounds.BuiltIns.FirstOrDefault(s => s.Id == Audio.SoundId)?.Name ??
                 Audio.CustomSounds.FirstOrDefault(s => s.Id == Audio.SoundId)?.Name ?? "Ding";
-            _audioSoundButton.Content = new TextBlock
+            var soundLabel = new TextBlock
             {
-                Text = "Select Sound: " + name + " ▾", TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = Math.Max(100, AudioSettingsHost.ActualWidth - 48)
+                Text = "Select Sound: " + name + " ▾", TextTrimming = TextTrimming.CharacterEllipsis
             };
+            // Track the actual button width, including after a window resize.
+            // Avoid measuring the hidden settings panel at startup.
+            soundLabel.SetBinding(FrameworkElement.MaxWidthProperty, new System.Windows.Data.Binding("ActualWidth")
+            {
+                Source = _audioSoundButton, Converter = new AudioRowWidthConverter()
+            });
+            _audioSoundButton.Content = soundLabel;
         }
         if (_audioStationButton is not null)
             _audioStationButton.Content = Audio.Stations.Count == AudioPreferences.AllStations.Length
