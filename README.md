@@ -57,8 +57,6 @@ The official **v0.4.1** Windows executable has a public [VirusTotal scan report]
 
 VirusTotal aggregates results from multiple security vendors. Results can change after reanalysis, and no antivirus scan can guarantee that software is completely safe.
 
-Previous stable release: [v0.4.0](https://github.com/bris701/ClaimCRAFTs/releases/tag/v0.4.0).
-
 ## Build from source (Windows)
 
 You can build ClaimCRAFTs yourself, even if you've never used Git.
