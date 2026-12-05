@@ -26,15 +26,6 @@ public sealed class WindowSyncButton : StackPanel
         HorizontalAlignment = HorizontalAlignment.Right;
         Margin = new Thickness(0);
 
-        Children.Add(new TextBlock
-        {
-            Text = "Sync windows",
-            Foreground = Brushes.White,
-            FontSize = 10.5,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 3, 0)
-        });
-
         var icon = new Viewbox { Width = 17, Height = 17, Stretch = Stretch.Uniform };
         var vector = new Canvas { Width = 18, Height = 18 };
         _shackle = new Path
@@ -94,7 +85,7 @@ public sealed class WindowSyncButton : StackPanel
             locked ? (byte)112 : (byte)94,
             locked ? (byte)70 : (byte)110));
         _button.ToolTip = locked
-            ? "Locked: membership filters are synchronized. Click to unlock."
-            : "Unlocked: membership filters are independent. Click to synchronize.";
+            ? "Unlock Passives window from Main"
+            : "Lock Passives window to Main";
     }
 }

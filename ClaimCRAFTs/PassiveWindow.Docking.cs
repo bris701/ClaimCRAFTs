@@ -21,7 +21,11 @@ public partial class PassiveWindow
         _main.LocationChanged += (_, _) => FollowMainIfDocked();
         _main.SizeChanged += (_, _) => FollowMainIfDocked();
         _main.StateChanged += (_, _) => FollowMainIfDocked();
-        LocationChanged += (_, _) => CaptureNormalPlacement();
+        LocationChanged += (_, _) =>
+        {
+            if (_dockLocked) FollowMainIfDocked();
+            CaptureNormalPlacement();
+        };
         SizeChanged += (_, _) =>
         {
             FollowMainIfDocked();
@@ -43,13 +47,11 @@ public partial class PassiveWindow
 
     private Rect MainNormalBounds() => _main.WindowState == WindowState.Normal
         ? new Rect(_main.Left, _main.Top,
-            _main.ActualWidth > 0 ? _main.ActualWidth : _main.Width,
-            _main.ActualHeight > 0 ? _main.ActualHeight : _main.Height)
+            _main.Width, _main.Height)
         : _main.RestoreBounds;
 
     private Rect PassiveNormalBounds() => new(Left, Top,
-        ActualWidth > 0 ? ActualWidth : Width,
-        ActualHeight > 0 ? ActualHeight : Height);
+        Width, Height);
 
     internal static DockSide NearestDockSide(Rect main, Rect passive, double radius)
     {
@@ -79,8 +81,14 @@ public partial class PassiveWindow
     private void EnsureInitialPlacement()
     {
         if (_initialPlacementDone) return;
-        _initialPlacementDone = true;
+        // Restore the complete relationship before any geometry event can
+        // persist it. In particular, do not overwrite a saved lock with the
+        // default false value while following Main during initial placement.
+        var savedSide = _settings.PassiveDockSide;
+        var savedConfirmed = _settings.PassiveDockConfirmed;
+        var savedLocked = _settings.PassiveDockLocked;
         var hasSaved = ValidPassiveRect(_lastNormalBounds);
+        _initialPlacementDone = true;
         var main = MainNormalBounds();
         var passive = PassiveNormalBounds();
 
@@ -103,22 +111,25 @@ public partial class PassiveWindow
                 Left = main.Left; Top = main.Bottom;
             }
         }
-        else if (_settings.PassiveDockConfirmed &&
-                 _settings.PassiveDockSide is string saved &&
+        else if (savedConfirmed &&
+                 savedSide is string saved &&
                  Enum.TryParse<DockSide>(saved, out var dock) && dock != DockSide.None)
         {
             _dockSide = dock;
             _dockConfirmed = true;
+            _dockLocked = savedLocked;
             FollowMainIfDocked();
         }
         // Old settings may contain an automatically inferred side. They remain
         // detached unless a confirmed docking relationship was explicitly saved.
+        _dockLocked = savedLocked && _dockConfirmed;
+        _dockLockButton?.SetLocked(_dockLocked);
         CaptureNormalPlacement();
     }
 
     private void FollowMainIfDocked()
     {
-        if (!_initialPlacementDone || _movingFromMain || _draggingWindow ||
+        if (_applyingWorkspace || !_initialPlacementDone || _movingFromMain || _draggingWindow ||
             !_dockConfirmed || _dockSide == DockSide.None || WindowState != WindowState.Normal ||
             _main.WindowState != WindowState.Normal) return;
         var main = MainNormalBounds();
@@ -167,6 +178,7 @@ public partial class PassiveWindow
 
     private void DragWindowWithMagnet()
     {
+        if (_dockLocked || _applyingWorkspace) return;
         _draggingWindow = true;
         // A window dragged away from Main is free immediately; it can only
         // reattach through a fresh successful snap on release.

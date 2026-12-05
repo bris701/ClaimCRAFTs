@@ -315,6 +315,7 @@ public sealed class CharacterFilterButton : Button
             _changed?.Invoke();
         };
         _popup = popup;
+        DropdownDismissal.Attach(popup, this);
         popup.IsOpen = true;
         Dispatcher.BeginInvoke(new Action(() => { search.Focus(); Keyboard.Focus(search); }));
     }

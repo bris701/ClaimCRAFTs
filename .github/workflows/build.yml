@@ -20,16 +20,16 @@ jobs:
       - name: Run passive data and settings checks
         run: dotnet run --project ClaimCRAFTs.Tests/ClaimCRAFTs.Tests.csproj --configuration Release
 
-      # Feature-branch snapshots only. Stable releases use release-v0.4.0.yml.
-      - name: Publish v0.4.0 preview executable
-        if: startsWith(github.ref, 'refs/heads/feature/v0.4.0-')
+      # Feature-branch snapshots only. Stable releases use the version-specific release workflows.
+      - name: Publish v0.4.1 preview executable
+        if: startsWith(github.ref, 'refs/heads/feature/v0.4.1-')
         shell: pwsh
         run: .\\build.ps1
       - name: Upload preview Windows executable
-        if: startsWith(github.ref, 'refs/heads/feature/v0.4.0-')
+        if: startsWith(github.ref, 'refs/heads/feature/v0.4.1-')
         uses: actions/upload-artifact@v4
         with:
-          name: ClaimCRAFTs-v0.4.0-preview-win-x64
+          name: ClaimCRAFTs-v0.4.1-preview-win-x64
           path: publish/win-x64/ClaimCRAFTs.exe
           if-no-files-found: error
           retention-days: 7

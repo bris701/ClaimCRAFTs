@@ -71,9 +71,11 @@ public partial class MainWindow : Window
             new Uri("pack://application:,,,/Assets/claimcrafts.ico", UriKind.Absolute));
         // Restore after the native window is initialized, when DPI information is available.
         SourceInitialized += (_, _) => RestoreWindowPlacement();
-        WindowTitle.Text = $"ClaimCRAFTs v{typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.3.4"}";
+        WindowTitle.Text = $"ClaimCRAFTs v{typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.4.1"}";
         Topmost = _settings.AlwaysOnTop;
         UpdatePinButton();
+        UpdateSyncIcon();
+        WindowIcon.ApplyNative(this);
 
         // Existing settings may contain 0% from older builds; normalize those to 1%.
         BackgroundOpacitySlider.Value = Math.Clamp(_settings.BackgroundOpacity, 1, 100);
@@ -82,6 +84,8 @@ public partial class MainWindow : Window
         LiveToggle.IsChecked = _settings.LiveEnabled;
         _appearanceReady = true;
         ApplyAppearance();
+        InitializeAudioSettings();
+        StateChanged += (_, _) => ReconcileNotificationGate();
 
         _heartbeat.Tick += (_, _) => HeartbeatTick();
         _progressBatchTimer.Tick += (_, _) => ApplyPendingProgress();
@@ -111,6 +115,7 @@ public partial class MainWindow : Window
     {
         SaveWindowPlacement();
         _closing = true;
+        ShutdownAudio();
         _passiveWindow?.CloseForShutdown();
         _heartbeat.Stop();
         _progressBatchTimer.Stop();
@@ -131,7 +136,13 @@ public partial class MainWindow : Window
         _selectionToken?.Cancel();
         StopLiveFeed();
         _selectionToken = new CancellationTokenSource();
+        if (_selectedClaimId != id)
+        {
+            _mainQuery = "";
+            _passiveWindow?.ResetQuickSearch();
+        }
         _selectedClaimId = id;
+        ResetNotificationTracking(requestRefresh: false);
         _selectedClaimName = option.Name;
         _snapshot = null;
         if (_settings.SyncMembershipFilters)
@@ -202,6 +213,7 @@ public partial class MainWindow : Window
         var enabled = LiveToggle.IsChecked == true;
         if (_settings.LiveEnabled == enabled) return;
         _settings.LiveEnabled = enabled;
+        ResetNotificationTracking(requestRefresh: false);
         if (enabled) _heartbeat.Start();
         else _heartbeat.Stop();
         if (enabled && _selectedClaimId is not null)
@@ -233,7 +245,7 @@ public partial class MainWindow : Window
                 RequestRefresh();
         }
         else if (message.Type == "PassiveCraftChanged" && message.ClaimId == _selectedClaimId &&
-                 _passiveWindow?.IsVisible == true)
+                 (_passiveWindow?.IsVisible == true || ShouldNotify))
         {
             // REST is authoritative; one shared throttled refresh handles newly queued,
             // processing and completed jobs without an extra WebSocket or polling loop.
@@ -350,14 +362,22 @@ public partial class MainWindow : Window
                     {
                         var cachedClaim = includeClaimDetails ? null : _snapshot?.Claim;
                         // Closing or minimizing Passives must not erase its cached snapshot.
-                        // Fetch passive data only while the companion is visible.
+                        // Reuse the same REST refresh and WebSocket for hidden-window alerts.
+                        var includePassive = _passiveWindow?.IsVisible == true || ShouldNotify;
+                        var notificationEpoch = _notificationEpoch;
                         var snapshot = await _api.FetchSnapshotAsync(id, cachedClaim,
-                                _passiveWindow?.IsVisible == true, token);
+                                includePassive, token);
                         if (_closing || version != _selectionVersion) continue;
                         var displayChanged = _snapshot is null || !SameDisplay(_snapshot, snapshot);
                         _snapshot = snapshot;
-                        if (_passiveWindow?.IsVisible == true)
-                            _passiveWindow.UpdateSnapshot(snapshot);
+                        if (includePassive)
+                        {
+                            _passiveWindow?.UpdateSnapshot(snapshot);
+                            if (notificationEpoch == _notificationEpoch && ShouldNotify)
+                                ObservePassiveNotifications(snapshot);
+                        }
+                        else if (_passiveWindow?.IsVisible == true)
+                            RequestRefresh(); // Opened while a public-only request was in flight.
                         // Retain only expiry entries belonging to crafts still displayed.
                         var currentIds = snapshot.Projects.Select(craft => craft.Id).ToHashSet(StringComparer.Ordinal);
                         foreach (var expiredId in _handledExpirations.Keys.ToArray())
@@ -399,6 +419,7 @@ public partial class MainWindow : Window
         // Manual mode intentionally has no WebSocket or periodic REST requests.
         // The user can still press Refresh at any time.
         if (!_settings.LiveEnabled) return;
+        NotificationHeartbeat();
         // When WebSockets are unavailable, retry the snapshot at a modest cadence.
         if (_selectedClaimId is not null &&
             ((!_liveConnected && DateTimeOffset.UtcNow - _lastRequestAt > TimeSpan.FromSeconds(60)) ||
@@ -510,7 +531,7 @@ public partial class MainWindow : Window
             _mainSummaryNoPerms = null;
             _mainSummaryVisitors = null;
             _mainCharacterPicker = null;
-            _mainSyncButton = null;
+            _mainSearch = null;
             CraftSummaryHost.Content = null;
             CraftSummaryHost.Visibility = Visibility.Collapsed;
             OverviewContent.Children.Add(InfoCard(_selectedClaimId is null
@@ -522,7 +543,8 @@ public partial class MainWindow : Window
         var projects = _snapshot.Projects.Where(IsActiveVisible).ToArray();
         // Keep filter counts meaningful even when a membership category is hidden.
         var candidates = _snapshot.Projects.Where(craft =>
-            filters.AllPlayers || filters.PlayerIds.Contains(craft.OwnerId, StringComparer.Ordinal)).ToArray();
+            (filters.AllPlayers || filters.PlayerIds.Contains(craft.OwnerId, StringComparer.Ordinal)) &&
+            MatchesMainSearch(craft)).ToArray();
         var members = candidates.Count(craft => OwnerClass(craft.OwnerId) == OwnerKind.Member);
         var bees = candidates.Count(craft => OwnerClass(craft.OwnerId) == OwnerKind.NoPermissions);
         var others = candidates.Length - members - bees;
@@ -534,34 +556,27 @@ public partial class MainWindow : Window
             {
                 FontSize = 13.5, FontWeight = FontWeights.Bold
             });
-            _mainSummaryHeader.Children.Add(_mainSummaryCount);
-            // Counts and padlock share a row. At minimum window width the
-            // membership badges may wrap, but sync remains right-aligned.
-            var legendRow = new Grid { Margin = new Thickness(0, 3, 0, 0) };
-            legendRow.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = new GridLength(1, GridUnitType.Star)
-            });
-            legendRow.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = GridLength.Auto
-            });
-            var counts = new WrapPanel();
+
+            // Membership badges and the Public Crafts count share one row.
+            var legendRow = new Grid { Margin = new Thickness(0, 0, 0, 1) };
+            legendRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            legendRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _mainSummaryCount.VerticalAlignment = VerticalAlignment.Center;
+            _mainSummaryCount.TextWrapping = TextWrapping.Wrap;
+            _mainSummaryCount.FontSize = 12;
+            legendRow.Children.Add(_mainSummaryCount);
+            var counts = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             _mainSummaryMembers = InteractiveBadge("", OwnerKind.Member);
             _mainSummaryNoPerms = InteractiveBadge("", OwnerKind.NoPermissions);
             _mainSummaryVisitors = InteractiveBadge("", OwnerKind.NonMember);
-            counts.Children.Add(_mainSummaryMembers);
-            counts.Children.Add(_mainSummaryNoPerms);
-            counts.Children.Add(_mainSummaryVisitors);
-            Grid.SetColumn(counts, 0);
-            legendRow.Children.Add(counts);
-            _mainSyncButton = new WindowSyncButton(
-                _settings.SyncMembershipFilters, SetMembershipSync)
+            foreach (var badge in new[] { _mainSummaryMembers, _mainSummaryNoPerms, _mainSummaryVisitors })
             {
-                HorizontalAlignment = HorizontalAlignment.Right
-            };
-            Grid.SetColumn(_mainSyncButton, 1);
-            legendRow.Children.Add(_mainSyncButton);
+                badge.Margin = new Thickness(3, 0, 0, 0);
+                badge.Padding = new Thickness(4, 2, 4, 2);
+                counts.Children.Add(badge);
+            }
+            Grid.SetColumn(counts, 1);
+            legendRow.Children.Add(counts);
             _mainSummaryHeader.Children.Add(legendRow);
             _mainSummaryHeader.Children.Add(MainFilterControls());
             CraftSummaryHost.Content = Card(_mainSummaryHeader, "#202A37",
@@ -569,7 +584,7 @@ public partial class MainWindow : Window
         }
         // Update the existing visual tree in place: the open character popup
         // remains attached to its original button across craft state changes.
-        _mainSummaryCount!.Text = $"{projects.Length} active public craft{(projects.Length == 1 ? "" : "s")}";
+        _mainSummaryCount!.Text = $"{projects.Length:N0} Public Crafts";
         _mainSummaryMembers!.Content = $"Members {members}";
         _mainSummaryNoPerms!.Content = $"No-Perms {bees}";
         _mainSummaryVisitors!.Content = $"Visitors {others}";
@@ -581,7 +596,7 @@ public partial class MainWindow : Window
                 .Concat(_snapshot.Claim.Members.Values.Select(member => (member.Id, member.Name))),
             filters, () => OnFilterPreferencesChanged(),
             _settings.ForClaim(_snapshot.Claim.Id).FavoriteCharacterIds);
-        _mainSyncButton?.SetLocked(_settings.SyncMembershipFilters);
+        UpdateSyncIcon();
         CraftSummaryHost.Visibility = Visibility.Visible;
 
         if (projects.Length == 0)
@@ -682,6 +697,7 @@ public partial class MainWindow : Window
             Margin = new Thickness(0, 0, 3, 0),
             Child = DisplayText(new TextBlock { Text = OwnerName(craft), FontSize = 10, FontWeight = FontWeights.SemiBold })
         };
+        row.ToolTip = craft.BuildingName;
         row.Inlines.Add(new InlineUIContainer(pill) { BaselineAlignment = BaselineAlignment.Center });
         var textRun = new Run(CraftLabel(craft));
         row.Inlines.Add(textRun);
@@ -859,6 +875,7 @@ public partial class MainWindow : Window
     private void SettingsButton_Click(object sender, RoutedEventArgs e) => OpenSettings();
     private void DoneButton_Click(object sender, RoutedEventArgs e)
     {
+        CloseAudioPopups();
         SettingsView.Visibility = Visibility.Collapsed;
         OverviewView.Visibility = Visibility.Visible;
         _settingsSaveTimer.Stop();
@@ -896,9 +913,10 @@ public partial class MainWindow : Window
 
     private void ExternalLink_RequestNavigate(object sender, RequestNavigateEventArgs e)
     {
-        // The Settings page only offers these two public, hard-coded URLs.
+        // The information popup offers only these public, hard-coded URLs.
         if (e.Uri.AbsoluteUri is not ("https://craft.resubaka.dev/" or
-                                     "https://github.com/ResuBaka/bitcraft-hub")) return;
+                                     "https://github.com/ResuBaka/bitcraft-hub" or
+                                     "https://github.com/bris701/ClaimCRAFTs")) return;
         try
         {
             Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
@@ -916,7 +934,7 @@ public partial class MainWindow : Window
     {
         // RestoreBounds retains the normal size/position when the window is minimized.
         var bounds = WindowState == WindowState.Normal
-            ? new Rect(Left, Top, ActualWidth, ActualHeight)
+            ? new Rect(Left, Top, Width, Height)
             : RestoreBounds;
         if (!ValidWindowBounds(bounds)) return;
 

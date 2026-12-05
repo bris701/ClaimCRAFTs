@@ -32,6 +32,8 @@ public partial class PassiveWindow : Window
         Interval = TimeSpan.FromMilliseconds(85)
     };
     private int _cardColumns;
+    private double _cardWidth = 184;
+    private bool _summaryRosterDirty = true;
     private readonly List<(TextBlock Label, DateTimeOffset Finish)> _timers = [];
     private readonly List<Border> _cards = [];
     private readonly Dictionary<string, SolidColorBrush> _surfaces =
@@ -43,6 +45,18 @@ public partial class PassiveWindow : Window
     private bool _dragSessionActive;
     private string? _passiveSummaryClaimId;
     private CharacterFilterButton? _passivePicker;
+    private QuickSearchBox? _passiveSearch;
+    private string _passiveQuery = "";
+
+    public void ResetQuickSearch()
+    {
+        _passiveQuery = "";
+        _passiveSearch?.Reset();
+    }
+
+    private bool MatchesPassiveSearch(PassiveCraft craft) =>
+        _snapshot is not null && CraftSearch.Matches(_passiveQuery, craft.ProductName,
+            ClaimAccess.OwnerName(_snapshot.Claim, craft.OwnerId, craft.OwnerName));
     private readonly Dictionary<OwnerKind, Button> _passiveLegend = new();
 
     public PassiveWindow(MainWindow main, UserSettings settings)
@@ -52,6 +66,7 @@ public partial class PassiveWindow : Window
         _settings = settings;
         Topmost = main.Topmost;
         InitializeMagnet();
+        InitializeWorkspaceControls();
         SourceInitialized += (_, _) => { RestorePlacement(); EnsureInitialPlacement(); };
         IsVisibleChanged += (_, _) =>
         {
@@ -89,20 +104,22 @@ public partial class PassiveWindow : Window
         var previous = _snapshot;
         var changed = !SamePassive(previous, snapshot);
         if (!changed) return;
-        // A new claim or membership roster requires rebuilding the fixed controls.
-        // Ordinary status transitions only reconcile changed player cards in place.
+        // Only a different claim needs a new station tree. An ordinary
+        // completion/collection may remove an owner from the roster, but
+        // that is a picker update, not a reason to clear all visible cards.
         if (previous is null || snapshot is null ||
-            previous.Claim.Id != snapshot.Claim.Id ||
+            previous.Claim.Id != snapshot.Claim.Id)
+            _needRebuild = true;
+        if (_needRebuild || previous is null || snapshot is null ||
             previous.Claim.Name != snapshot.Claim.Name ||
             previous.Claim.OwnerId != snapshot.Claim.OwnerId ||
             previous.Claim.Members.Count != snapshot.Claim.Members.Count ||
             previous.Claim.Members.Any(pair =>
                 !snapshot.Claim.Members.TryGetValue(pair.Key, out var member) ||
                 member != pair.Value) ||
-            !previous.Passives.Select(c => c.OwnerId).Distinct(StringComparer.Ordinal)
-                .ToHashSet(StringComparer.Ordinal)
-                .SetEquals(snapshot.Passives.Select(c => c.OwnerId)))
-            _needRebuild = true;
+            !previous.Passives.Select(c => (c.OwnerId, c.OwnerName)).ToHashSet()
+                .SetEquals(snapshot.Passives.Select(c => (c.OwnerId, c.OwnerName))))
+            _summaryRosterDirty = true;
         _snapshot = snapshot;
         _snapshotDirty = true;
         if (IsVisible) Render();
@@ -174,7 +191,7 @@ public partial class PassiveWindow : Window
 
     private void Render(bool force = false)
     {
-        if (!IsVisible || _dragSessionActive ||
+        if (!IsVisible || _dragSessionActive || _cardResizeActive ||
             (!force && !_needRebuild && !_snapshotDirty)) return;
         var completeRebuild = _needRebuild ||
             _renderedClaimId != _snapshot?.Claim.Id;
@@ -193,6 +210,7 @@ public partial class PassiveWindow : Window
             {
                 _passivePicker?.DismissPicker();
                 _passivePicker = null;
+                _passiveSearch = null;
                 _passiveSummaryClaimId = null;
                 _passiveLegend.Clear();
                 SummaryHost.Content = null;
@@ -212,15 +230,27 @@ public partial class PassiveWindow : Window
         HeaderLabel.Text = "Passives Overview";
         var preferences = _settings.ForClaim(claim.Id);
         var filters = preferences.Passive;
-        var visible = _snapshot.Passives
+        var candidates = _snapshot.Passives.Where(MatchesPassiveSearch).ToArray();
+        var visible = candidates
             .Where(c => filters.Includes(c.OwnerId, ClaimAccess.Classify(claim, c.OwnerId)))
             .ToArray();
 
         // The small pinned summary is stable during live updates. Updating its
         // TextBlocks avoids the empty-frame flash of recreating the whole header.
-        if (completeRebuild) BuildSummary(claim, visible, preferences);
-        else RefreshSummaryCounts(visible);
+        if (completeRebuild || _summaryRosterDirty)
+        {
+            BuildSummary(claim, visible, preferences, candidates);
+            _summaryRosterDirty = false;
+        }
+        else
+        {
+            RefreshSummaryCounts(visible);
+            RefreshPassiveLegend(claim, preferences, candidates);
+        }
 
+        // A replacement/new card must have its final width BEFORE insertion,
+        // never spend a rendered frame at its content's natural width.
+        if (_cardColumns == 0) ResizeCards();
         var rows = PassivePresentation.Rows(visible);
         var ownerNames = _snapshot.Passives.GroupBy(c => c.OwnerId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => ClaimAccess.OwnerName(
@@ -273,7 +303,7 @@ public partial class PassiveWindow : Window
         // Update only changed children, not the entire visual tree. Most
         // PassiveCraftChanged events now replace one player card, at most.
         AlignChildren(CategoriesHost.Children, orderedElements);
-        QueueCardResize();
+        if (completeRebuild) QueueCardResize();
         if (completeRebuild)
         {
             Dispatcher.BeginInvoke(new Action(() =>
@@ -287,8 +317,21 @@ public partial class PassiveWindow : Window
         else TickTimers();
     }
 
+    private void RefreshPassiveLegend(ClaimDetails claim, ClaimViewPreferences preferences,
+        IReadOnlyList<PassiveCraft> candidates)
+    {
+        foreach (var kind in new[] { OwnerKind.Member, OwnerKind.NoPermissions, OwnerKind.NonMember })
+        {
+            if (!_passiveLegend.TryGetValue(kind, out var button)) continue;
+            var count = ClaimAccess.PassiveOwnerCount(claim, candidates, preferences.Passive, kind);
+            var label = kind switch { OwnerKind.Member => "Members", OwnerKind.NoPermissions => "No-Perms", _ => "Visitors" };
+            button.Content = $"{label} {count}";
+            button.Opacity = _main.GetMembershipVisibility(kind, passive: true) ? 1 : .40;
+        }
+    }
+
     private void BuildSummary(ClaimDetails claim, IReadOnlyList<PassiveCraft> visible,
-        ClaimViewPreferences preferences)
+        ClaimViewPreferences preferences, IReadOnlyList<PassiveCraft> candidates)
     {
         if (_passiveSummaryClaimId == claim.Id && SummaryHost.Content is Border)
         {
@@ -297,7 +340,7 @@ public partial class PassiveWindow : Window
             {
                 if (!_passiveLegend.TryGetValue(kind, out var button)) continue;
                 var count = ClaimAccess.PassiveOwnerCount(
-                    claim, _snapshot!.Passives, preferences.Passive, kind);
+                    claim, candidates, preferences.Passive, kind);
                 var enabled = kind switch
                 {
                     OwnerKind.Member => preferences.Passive.Members,
@@ -349,7 +392,7 @@ public partial class PassiveWindow : Window
             };
             // The legend counts unique characters, not their thousands of passive jobs.
             var count = ClaimAccess.PassiveOwnerCount(
-                claim, _snapshot!.Passives, preferences.Passive, kind);
+                claim, candidates, preferences.Passive, kind);
             var (name, color) = kind switch
             {
                 OwnerKind.Member => ("Members", "#1F7046"),
@@ -383,6 +426,13 @@ public partial class PassiveWindow : Window
         _passivePicker = picker;
         controls.Children.Add(picker);
         stack.Children.Add(controls);
+        _passiveSearch = new QuickSearchBox(_passiveQuery, query =>
+        {
+            _passiveQuery = query;
+            _snapshotDirty = true;
+            Render(force: true);
+        }) { Width = picker.Width, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 3, 0, 0) };
+        stack.Children.Add(_passiveSearch);
         stack.Children.Add(new Border
         {
             Height = 1, Background = Solid("#354152"), Margin = new Thickness(0, 5, 0, 5)
@@ -484,6 +534,8 @@ public partial class PassiveWindow : Window
             BorderBrush = Solid("#354152"), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6), Background = Solid("#1A202B"),
             Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Top,
+            Width = _cardWidth,
             Tag = items[0].Station
         };
         var content = new StackPanel();
@@ -518,12 +570,12 @@ public partial class PassiveWindow : Window
         {
             Height = 1, Background = Solid("#526173"), SnapsToDevicePixels = true
         });
-        var lines = new StackPanel { Margin = new Thickness(6, 5, 6, 5) };
+        var lines = new StackPanel();
         foreach (var row in items)
         {
             var line = new Grid
             {
-                Margin = new Thickness(0, 2, 0, 3),
+                Height = PassiveCardSizing.RowHeight,
                 ClipToBounds = true
             };
             // Text must yield space to the Auto-sized status at all widths;
@@ -575,7 +627,7 @@ public partial class PassiveWindow : Window
             line.Children.Add(end);
             lines.Children.Add(line);
         }
-        content.Children.Add(lines);
+        AttachCardViewport(content, lines, items[0].Station, id, items.Count, prefs);
         return card;
     }
 
@@ -682,7 +734,7 @@ public partial class PassiveWindow : Window
 
         handle.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (_dragSessionActive || pressed ||
+            if (_dragSessionActive || _cardResizeActive || pressed ||
                 e.ChangedButton != MouseButton.Left) return;
             if (!CaptureMouse()) return;
             pressed = true;
@@ -718,8 +770,10 @@ public partial class PassiveWindow : Window
             if (label.IsVisible) label.Text = Countdown(finish);
     }
 
-    private void CategoryScroll_SizeChanged(object sender, SizeChangedEventArgs e) =>
-        QueueCardResize();
+    private void CategoryScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) QueueCardResize();
+    }
 
     private void QueueCardResize()
     {
@@ -744,7 +798,7 @@ public partial class PassiveWindow : Window
 
     private void ResizeCards()
     {
-        if (_cards.Count == 0 || _dragSessionActive ||
+        if (_dragSessionActive || _cardResizeActive ||
             CategoryScroll.ActualWidth <= 0) return;
 
         // Reserve scrollbar width even when it is hidden for a moment. Using
@@ -753,10 +807,10 @@ public partial class PassiveWindow : Window
         var space = Math.Max(190, CategoryScroll.ActualWidth -
             SystemParameters.VerticalScrollBarWidth - 12);
         _cardColumns = CardColumns(space, _cardColumns);
-        var width = Math.Max(184, Math.Floor(space / _cardColumns) - 6);
+        _cardWidth = Math.Max(184, Math.Floor(space / _cardColumns) - 6);
         foreach (var card in _cards)
-            if (!double.IsFinite(card.Width) || Math.Abs(card.Width - width) > .5)
-                card.Width = width;
+            if (!double.IsFinite(card.Width) || Math.Abs(card.Width - _cardWidth) > .5)
+                card.Width = _cardWidth;
     }
 
     private static TextBlock Label(string text, double size, FontWeight? weight = null)
@@ -821,9 +875,12 @@ public partial class PassiveWindow : Window
     // custom-chrome window is minimizing. Only ever record normal geometry.
     private void CaptureNormalPlacement()
     {
-        if (!_initialPlacementDone || WindowState != WindowState.Normal || _shutdown) return;
-        var width = ActualWidth > 0 ? ActualWidth : Width;
-        var height = ActualHeight > 0 ? ActualHeight : Height;
+        if (!_initialPlacementDone || WindowState != WindowState.Normal || _shutdown ||
+            _applyingWorkspace) return;
+        // Explicit WPF Width/Height are already current during a resize;
+        // ActualWidth/ActualHeight can still be from the previous layout pass.
+        var width = Width;
+        var height = Height;
         var bounds = new Rect(Left, Top, width, height);
         if (!ValidPassiveRect(bounds)) return;
         var desktop = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
@@ -835,7 +892,7 @@ public partial class PassiveWindow : Window
 
     private void PersistNormalBounds()
     {
-        if (!ValidPassiveRect(_lastNormalBounds)) return;
+        if (_applyingWorkspace || !ValidPassiveRect(_lastNormalBounds)) return;
         var b = _lastNormalBounds;
         var side = _dockSide.ToString();
         if (_settings.PassiveWindowLeft == b.Left &&
@@ -843,7 +900,8 @@ public partial class PassiveWindow : Window
             _settings.PassiveWindowWidth == b.Width &&
             _settings.PassiveWindowHeight == b.Height &&
             _settings.PassiveDockSide == side &&
-            _settings.PassiveDockConfirmed == _dockConfirmed) return;
+            _settings.PassiveDockConfirmed == _dockConfirmed &&
+            _settings.PassiveDockLocked == _dockLocked) return;
 
         _settings.PassiveWindowLeft = b.Left;
         _settings.PassiveWindowTop = b.Top;
@@ -851,6 +909,7 @@ public partial class PassiveWindow : Window
         _settings.PassiveWindowHeight = b.Height;
         _settings.PassiveDockSide = side;
         _settings.PassiveDockConfirmed = _dockConfirmed;
+        _settings.PassiveDockLocked = _dockLocked;
         _main.OnFilterPreferencesChanged(saveOnly: true);
     }
 
@@ -955,11 +1014,20 @@ public partial class PassiveWindow : Window
     }
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (sender is not Thumb grip || grip.Tag is not string edge) return;
+        if (_applyingWorkspace || sender is not Thumb grip || grip.Tag is not string edge) return;
         var left = edge is "Left" or "TL" or "BL";
         var right = edge is "Right" or "TR" or "BR";
         var top = edge is "Top" or "TL" or "TR";
         var bottom = edge is "Bottom" or "BL" or "BR";
+        // When locked, resize from the free edges only: the edge adjoining
+        // Main must not move away from its anchor.
+        if (_dockLocked)
+        {
+            if (_dockSide == DockSide.Right) left = false;
+            if (_dockSide == DockSide.Left) right = false;
+            if (_dockSide == DockSide.Bottom) top = false;
+            if (_dockSide == DockSide.Top) bottom = false;
+        }
         if (left)
         {
             var delta = Math.Min(e.HorizontalChange, Width - MinWidth);
@@ -972,5 +1040,6 @@ public partial class PassiveWindow : Window
             Height -= delta; Top += delta;
         }
         if (bottom) Height = Math.Max(MinHeight, Height + e.VerticalChange);
+        if (_dockLocked) FollowMainIfDocked();
     }
 }
